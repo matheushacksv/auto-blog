@@ -1,0 +1,243 @@
+import logging
+from datetime import timedelta
+
+from django.conf import settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.agents.models import WritingAgent
+from apps.agents.scheduling import next_run
+from apps.agents.services import AVOID_TITLES_LIMIT, generated_article_author
+from apps.agents.writer import WriterError
+from apps.articles.models import Article
+from apps.articles.schemas import ArticleIn
+from apps.articles.services import create_article_service
+from apps.credentials.services import get_api_key
+from apps.media.services import store_media
+from apps.workflows.catalog import KINDS
+from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
+from apps.workflows.runner import StepRequest, StepResult, StepRunner, get_runner
+from apps.workflows.services import Status, Trigger, enqueue_run, run_category_id
+from apps.workflows.transitions import next_step
+from core.exceptions import InvalidData, ServiceError
+from core.text import make_excerpt
+
+logger = logging.getLogger(__name__)
+MAX_ATTEMPTS = 3
+
+
+@transaction.atomic
+def enqueue_recurring_runs(now=None):
+    now = now or timezone.now()
+    created = 0
+    workflows = Workflow.objects.select_for_update(skip_locked=True).filter(
+        is_active=True, next_run_at__lte=now,
+    ).exclude(cron_expression="")
+    for workflow in workflows:
+        try:
+            enqueue_run(workflow, trigger=Trigger.RECURRING, scheduled_for=workflow.next_run_at)
+            created += 1
+        except InvalidData as exc:
+            logger.warning("workflow %s could not be scheduled: %s", workflow.pk, exc.code)
+        workflow.next_run_at = next_run(workflow.cron_expression, after=now)
+        workflow.save(update_fields=["next_run_at"])
+    return created
+
+
+def _fail_step(run, attempt, message, code, now, *, retryable=False):
+    attempt.status = WorkflowStepRun.Status.FAILED
+    attempt.error = message[:5000]
+    attempt.summary = "A etapa falhou"
+    attempt.finished_at = now
+    attempt.save(update_fields=["status", "error", "summary", "finished_at"])
+    run.step_started_at = None
+    run.error = attempt.error
+    run.error_code = code
+    if retryable and run.attempts < MAX_ATTEMPTS:
+        run.status = Status.PENDING
+        run.retry_at = now + timedelta(minutes=2**run.attempts)
+    else:
+        run.status = Status.FAILED
+        run.finished_at = now
+    run.save(update_fields=["error", "error_code", "status", "retry_at", "finished_at", "step_started_at"])
+
+
+@transaction.atomic
+def recover_stale_runs(now=None):
+    now = now or timezone.now()
+    cutoff = now - timedelta(minutes=settings.AGENTS_JOB_STALE_MINUTES)
+    runs = WorkflowRun.objects.select_for_update(skip_locked=True).filter(
+        status=Status.RUNNING, step_started_at__lt=cutoff,
+    )
+    recovered = 0
+    for run in runs:
+        attempt = run.steps.get(status=WorkflowStepRun.Status.RUNNING)
+        _fail_step(run, attempt, "worker stopped while the step was running", "worker_stopped", now, retryable=True)
+        if run.status == Status.PENDING:
+            run.retry_at = now
+            run.save(update_fields=["retry_at"])
+        recovered += 1
+    return recovered
+
+
+@transaction.atomic
+def claim_next_step(now=None):
+    now = now or timezone.now()
+    run = (
+        WorkflowRun.objects.select_for_update(skip_locked=True).filter(
+            status__in=[Status.PENDING, Status.RUNNING], scheduled_for__lte=now, step_started_at__isnull=True,
+        ).filter(Q(retry_at__isnull=True) | Q(retry_at__lte=now))
+        .order_by("scheduled_for", "pk").first()
+    )
+    if run is None:
+        return None
+    step = next(step for step in run.workflow_steps if step["key"] == run.current_step)
+    run.status = Status.RUNNING
+    run.started_at = run.started_at or now
+    run.step_started_at = now
+    run.retry_at = None
+    run.attempts += 1
+    run.save(update_fields=["status", "started_at", "attempts", "retry_at", "step_started_at"])
+    attempt = WorkflowStepRun.objects.create(
+        run=run, step_key=step["key"], step_name=step["name"], kind=step["kind"],
+        iteration=run.context["visits"].get(step["key"], 0) + 1, started_at=now,
+    )
+    return run, step, attempt
+
+
+def _run_step(run, step, runner):
+    kind = step["kind"]
+    _, needs_agent, needs_article, _, _ = KINDS[kind]
+    if needs_article and not run.context.get("article"):
+        raise InvalidData("the step requires an article in the workflow context", code="no_article_yet")
+    if kind == StepKind.PUBLISH:
+        return StepResult({}, "Artigo salvo")
+
+    agent = None
+    if needs_agent:
+        agent = WritingAgent.objects.filter(pk=step["agent_id"]).first()
+        if agent is None:
+            raise InvalidData("the writing agent no longer exists", code="step_agent_not_found")
+    api_key = get_api_key(agent.provider if agent else "openai")
+    category_id = run_category_id(run)
+    recent_articles = Article.objects.all()
+    if category_id is not None:
+        recent_articles = recent_articles.filter(category_id=category_id)
+    return (runner or get_runner()).run(StepRequest(
+        kind=kind, instructions=step["instructions"], config=step["config"], context=run.context,
+        topic=run.topic, api_key=api_key, agent=agent,
+        avoid_titles=list(recent_articles.order_by("-created_at").values_list("title", flat=True)[:AVOID_TITLES_LIMIT]),
+    ))
+
+
+def _save_article(run, status):
+    author = generated_article_author(run.created_by, run.workflow.created_by)
+    generated = run.context["article"]
+    data = ArticleIn(
+        title=generated["title"][:200], content=generated["content"],
+        excerpt=make_excerpt(generated["excerpt"], 300),
+        meta_description=make_excerpt(generated["meta_description"], 160),
+        category_id=run_category_id(run),
+        tags=(run.workflow_defaults["default_tags"] + generated["tags"])[:10],
+        status=status, origin="ai",
+    )
+    payload = data.model_dump()
+    payload["cover_image_url"] = run.context.get("cover_image_url")
+    run.article = create_article_service(author, **payload)
+    run.outcome = status
+
+
+def _advance(run, step, attempt, result):
+    context = run.context
+    output = result.output
+    context["visits"][step["key"]] = attempt.iteration
+    summary = result.summary
+    match step["kind"]:
+        case StepKind.RESEARCH:
+            context["research_notes"] = output["notes"]
+        case StepKind.DRAFT | StepKind.REWRITE:
+            context["article"] = output["article"]
+        case StepKind.IMAGE:
+            uploaded = SimpleUploadedFile("capa.png", result.image_bytes, content_type="image/png")
+            media = store_media(uploaded, uploaded_by=run.created_by)
+            output = {**output, "cover_image_url": media.url, "media_id": media.pk}
+            context["cover_image_url"] = media.url
+        case StepKind.REVIEW:
+            output = {**output, "approved": output["score"] >= step["config"].get("threshold", 80)}
+            context["last_review"] = {key: output[key] for key in ("score", "approved", "feedback")}
+        case StepKind.PUBLISH:
+            _save_article(run, step["config"].get("status", "published"))
+            output = {"article_id": run.article_id, "slug": run.article.slug, "status": run.article.status}
+
+    target = None
+    if step["kind"] != StepKind.PUBLISH:
+        target = next_step(step, run.workflow_steps, context, attempt.iteration)
+    if target is not None:
+        destination = next(item for item in run.workflow_steps if item["key"] == target)
+        if context["visits"].get(target, 0) >= destination["config"].get("max_visits", 3):
+            target = None
+            summary = f"{summary}. Limite de tentativas atingido."
+
+    attempt.status = WorkflowStepRun.Status.SUCCEEDED
+    attempt.output = output
+    attempt.summary = summary[:300]
+    attempt.input_tokens = result.input_tokens
+    attempt.output_tokens = result.output_tokens
+    attempt.model_used = result.model_used[:100]
+    attempt.finished_at = timezone.now()
+    attempt.save()
+
+    run.current_step = target
+    run.step_started_at = None
+    run.input_tokens += result.input_tokens
+    run.output_tokens += result.output_tokens
+    run.attempts = 0
+    run.error = run.error_code = ""
+    if target is None:
+        if run.article_id is None and context.get("article"):
+            _save_article(run, "review")
+        run.status = Status.SUCCEEDED
+        run.finished_at = attempt.finished_at
+    run.save()
+
+
+def _lock_attempt(run_id, attempt_id):
+    run = WorkflowRun.objects.select_for_update().filter(pk=run_id, status=Status.RUNNING).first()
+    if run is None:
+        return None, None
+    attempt = run.steps.filter(pk=attempt_id, status=WorkflowStepRun.Status.RUNNING).first()
+    return run, attempt
+
+
+def execute_step(run, step, attempt, runner: StepRunner | None = None):
+    try:
+        result = _run_step(run, step, runner)
+        with transaction.atomic():
+            locked_run, active_attempt = _lock_attempt(run.pk, attempt.pk)
+            if active_attempt is not None:
+                _advance(locked_run, step, active_attempt, result)
+        return
+    except ServiceError as exc:
+        message, code, retryable = str(exc), exc.code or "step_failed", False
+    except WriterError as exc:
+        message, code, retryable = str(exc), "step_failed", exc.retryable
+    except Exception:
+        logger.exception("workflow run %s step %s failed", run.pk, step["key"])
+        message, code, retryable = "unexpected workflow step error", "step_failed", False
+
+    with transaction.atomic():
+        locked_run, active_attempt = _lock_attempt(run.pk, attempt.pk)
+        if active_attempt is not None:
+            _fail_step(locked_run, active_attempt, message, code, timezone.now(), retryable=retryable)
+
+
+def run_workflow_tick(runner: StepRunner | None = None, now=None) -> int:
+    recover_stale_runs(now)
+    enqueue_recurring_runs(now)
+    claimed = claim_next_step(now)
+    if claimed is None:
+        return 0
+    execute_step(*claimed, runner=runner)
+    return 1

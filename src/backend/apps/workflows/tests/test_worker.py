@@ -1,0 +1,181 @@
+from datetime import timedelta
+from io import StringIO
+
+import pytest
+from django.conf import settings
+from django.core.management import call_command
+from django.utils import timezone
+
+from apps.agents.writer import TransientWriterError
+from apps.articles.models import Article
+from apps.media.models import MediaFile
+from apps.workflows.catalog import templates
+from apps.workflows.models import WorkflowRun
+from apps.workflows.services import (
+    cancel_run_service,
+    create_run_service,
+    create_workflow_service,
+    retry_run_service,
+    update_workflow_service,
+)
+from apps.workflows.worker import claim_next_step, execute_step, run_workflow_tick
+
+pytestmark = pytest.mark.django_db
+
+
+def finish(run, limit=15):
+    for _ in range(limit):
+        run.refresh_from_db()
+        if run.status in {"succeeded", "failed"}:
+            return run
+        assert run_workflow_tick() == 1
+    pytest.fail("workflow did not finish")
+
+
+@pytest.fixture
+def complete_workflow(staff, agent_factory, credential_factory, category_factory):
+    agent = agent_factory()
+    credential_factory(staff, "openai")
+    config = templates()[0]["workflow"]
+    for step in config["steps"]:
+        if step["kind"] in {"research", "draft", "rewrite", "review"}:
+            step["agent_id"] = agent.pk
+    return create_workflow_service(staff, **config, default_tags=["Blog"], category_id=category_factory().pk)
+
+
+def test_one_step_per_worker_iteration_and_publish(staff, complete_workflow, fake_step_runner):
+    run = create_run_service(staff, complete_workflow.pk, topic="Django")
+    call_command("run_agents", once=True, stdout=StringIO())
+    run.refresh_from_db()
+    assert run.status == "running" and run.current_step == "rascunho"
+    assert run.steps.count() == 1
+    finish(run)
+    assert (run.status, run.outcome, run.current_step) == ("succeeded", "published", None)
+    assert (run.input_tokens, run.output_tokens) == (40, 80)
+    assert run.article.status == "published" and run.article.published_at
+    assert run.article.category == complete_workflow.category
+    assert set(run.article.tags.values_list("name", flat=True)) == {"Blog", "Django", "IA"}
+    media = MediaFile.objects.get()
+    assert media.content_type == "image/webp" and run.article.cover_image_url == media.url
+    assert run.steps.get(kind="image").output["media_id"] == media.pk
+    assert run.steps.get(kind="publish").output["article_id"] == run.article_id
+    assert fake_step_runner.requests[1].context["research_notes"] == "Notas de pesquisa."
+
+
+def test_review_loop_hits_max_visits(staff, complete_workflow, fake_step_runner):
+    fake_step_runner.scores = [60, 79]
+    run = finish(create_run_service(staff, complete_workflow.pk))
+    assert run.status == "succeeded" and run.outcome == run.article.status == "review"
+    assert list(run.steps.filter(kind="rewrite").values_list("iteration", flat=True)) == [1, 2]
+    assert not run.steps.filter(kind="publish").exists()
+    assert "limite de tentativas atingido" in run.steps.last().summary.lower()
+    assert fake_step_runner.requests[5].context["last_review"]["feedback"] == "Acrescente exemplos."
+
+
+def test_rewrite_after_rejection_can_publish(staff, complete_workflow, fake_step_runner):
+    fake_step_runner.scores = [79, 80]
+    run = finish(create_run_service(staff, complete_workflow.pk))
+    assert run.outcome == "published"
+    assert run.context["last_review"]["approved"] is True
+
+
+def test_snapshot_survives_replacing_workflow_steps(staff, workflow_factory, category_factory):
+    category = category_factory()
+    workflow = workflow_factory(("draft",), category_id=category.pk, default_tags=["Original"])
+    run = create_run_service(staff, workflow.pk)
+    step = workflow.steps.get()
+    update_workflow_service(staff, workflow.pk, category_id=None, default_tags=["Novo"], steps=[
+        {"key": "capa", "name": "Capa", "kind": "image", "config": {}, "agent_id": None,
+         "instructions": "", "transitions": []},
+    ])
+    finish(run)
+    assert run.workflow_steps[0]["id"] == step.pk
+    assert run.status == "succeeded" and run.article.status == "review"
+    assert run.article.category == category and run.article.tags.filter(name="Original").exists()
+
+
+@pytest.mark.parametrize("status", ["published", "review", "draft"])
+def test_publish_outcomes(staff, workflow_factory, status):
+    workflow = workflow_factory(("draft", "publish"))
+    workflow.steps.filter(kind="publish").update(config={"status": status})
+    run = finish(create_run_service(staff, workflow.pk))
+    assert run.status == "succeeded" and run.outcome == run.article.status == status
+
+
+def test_end_without_article(staff, workflow_factory):
+    run = finish(create_run_service(staff, workflow_factory(("research",)).pk))
+    assert run.status == "succeeded" and run.outcome is None and run.article is None
+
+
+@pytest.mark.parametrize("kind", ["rewrite", "image", "review", "publish"])
+def test_requires_article_before_running_provider(kind, staff, workflow_factory, fake_step_runner):
+    run = finish(create_run_service(staff, workflow_factory((kind,)).pk))
+    assert run.status == "failed" and run.error_code == "no_article_yet"
+    assert not fake_step_runner.requests
+
+
+def test_missing_image_key_and_manual_retry_preserve_context(staff, workflow_factory, credential_factory):
+    run = finish(create_run_service(staff, workflow_factory(("draft", "image")).pk))
+    assert run.error_code == "credential_missing" and run.current_step == "image"
+    assert run.context["visits"] == {"draft": 1}
+    credential_factory(staff, "openai")
+    finish(retry_run_service(staff, run.pk))
+    run.refresh_from_db()
+    assert run.outcome == "review" and run.steps.filter(kind="draft").count() == 1
+
+
+def test_delayed_retries_stop_after_three_attempts(staff, workflow_factory, fake_step_runner):
+    fake_step_runner.errors["draft"] = TransientWriterError("rate limit")
+    run = create_run_service(staff, workflow_factory(("research", "draft")).pk)
+    assert run_workflow_tick() == 1
+    now = timezone.now()
+    for n in range(3):
+        assert run_workflow_tick(now=now) == 1
+        run.refresh_from_db()
+        assert run.attempts == n + 1 and run.current_step == "draft"
+        if n < 2:
+            assert run.status == "pending"
+            assert run_workflow_tick(now=now) == 0
+            now = run.retry_at
+    assert run.status == "failed" and run.steps.filter(kind="draft", iteration=1).count() == 3
+    assert run.steps.filter(kind="research").count() == 1
+
+
+def test_stale_worker_cannot_commit_after_recovery(staff, workflow_factory):
+    run = create_run_service(staff, workflow_factory(("research", "draft")).pk)
+    assert run_workflow_tick() == 1
+    now = timezone.now()
+    old_claim = claim_next_step(now)
+    assert old_claim[0].pk == run.pk
+    assert claim_next_step(now) is None
+    recovery_time = now + timedelta(minutes=settings.AGENTS_JOB_STALE_MINUTES + 1)
+    assert run_workflow_tick(now=recovery_time) == 1
+    execute_step(*old_claim)
+    run.refresh_from_db()
+    assert run.status == "succeeded" and run.outcome == "review"
+    assert list(run.steps.values_list("status", flat=True)) == ["succeeded", "failed", "succeeded"]
+    assert Article.objects.count() == 1
+
+
+def test_cancel_inflight_step_and_retry(staff, workflow_factory):
+    run = create_run_service(staff, workflow_factory(("draft",)).pk)
+    claim = claim_next_step()
+    assert cancel_run_service(staff, run.pk).status == "cancelled"
+    execute_step(*claim)
+    assert run.steps.get().status == "skipped"
+    assert not Article.objects.exists()
+    finish(retry_run_service(staff, run.pk))
+    assert Article.objects.count() == 1
+
+
+def test_recurring_workflow_avoids_recent_titles_and_schedules_once(
+    workflow_factory, article_factory,
+):
+    article_factory("Django e outros assuntos")
+    workflow = workflow_factory(("research",), topics=["Django", "Python"], cron_expression="0 9 * * *")
+    now = workflow.next_run_at + timedelta(days=2)
+    assert run_workflow_tick(now=now) == 1
+    run = WorkflowRun.objects.get(workflow=workflow)
+    assert (run.trigger, run.topic, run.scheduled_for) == ("recurring", "Python", workflow.next_run_at)
+    workflow.refresh_from_db()
+    assert workflow.next_run_at > now and run_workflow_tick(now=now) == 0

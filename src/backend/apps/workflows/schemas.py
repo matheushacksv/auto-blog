@@ -1,0 +1,205 @@
+from datetime import datetime
+from typing import Any, Literal, Self
+
+from ninja import ModelSchema, Schema
+from pydantic import Field, model_validator
+
+from apps.agents.schemas import CreatorOut, JobStatus, _aware, _clean_topics
+from apps.articles.schemas import CategoryOut, _clean_tags
+from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
+
+
+class StepIn(Schema):
+    key: str = ""
+    name: str = Field(min_length=1, max_length=100)
+    kind: StepKind
+    agent_id: int | None = None
+    instructions: str = ""
+    config: Any = Field(default_factory=dict)
+    transitions: Any = Field(default_factory=list)
+
+
+class AgentRefOut(Schema):
+    id: int
+    name: str
+    provider: str
+    model: str
+
+
+class StepOut(StepIn):
+    id: int
+    position: int
+    agent: AgentRefOut | None
+    config: dict
+    transitions: list[dict]
+
+
+class WorkflowPatch(Schema):
+    name: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=300)
+    is_active: bool | None = None
+    topics: list[str] | None = None
+    category_id: int | None = None
+    default_tags: list[str] | None = None
+    cron_expression: str | None = Field(default=None, max_length=100)
+    steps: list[StepIn] | None = None
+
+    @model_validator(mode="after")
+    def normalize(self) -> Self:
+        for field in self.model_fields_set - {"category_id"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        if self.name is not None:
+            self.name = " ".join(self.name.split())
+            if not self.name:
+                raise ValueError("name cannot be blank")
+        if self.topics is not None:
+            self.topics = _clean_topics(self.topics)
+        if self.default_tags is not None:
+            self.default_tags = _clean_tags(self.default_tags)
+        return self
+
+
+class WorkflowIn(WorkflowPatch):
+    name: str = Field(max_length=100)
+    description: str = ""
+    is_active: bool = True
+    topics: list[str] = Field(default_factory=list)
+    default_tags: list[str] = Field(default_factory=list)
+    cron_expression: str = ""
+    steps: list[StepIn] = Field(default_factory=list)
+
+
+class WorkflowRefOut(Schema):
+    id: int
+    name: str
+
+
+class ArticleRefOut(Schema):
+    id: int
+    slug: str
+    title: str
+    status: str
+
+
+class WorkflowRunListOut(ModelSchema):
+    workflow: WorkflowRefOut
+    article: ArticleRefOut | None
+
+    class Meta:
+        model = WorkflowRun
+        fields = [
+            "id", "trigger", "topic", "status", "outcome", "current_step", "scheduled_for",
+            "started_at", "finished_at", "created_at", "error", "error_code", "input_tokens", "output_tokens",
+        ]
+
+
+class StepRunOut(ModelSchema):
+    class Meta:
+        model = WorkflowStepRun
+        fields = [
+            "id", "step_key", "step_name", "kind", "iteration", "status", "summary", "output",
+            "error", "input_tokens", "output_tokens", "model_used", "started_at", "finished_at",
+        ]
+
+
+class WorkflowRunOut(WorkflowRunListOut):
+    steps: list[StepRunOut]
+    workflow_steps: list[StepOut]
+    final_score: int | None
+
+    @staticmethod
+    def resolve_final_score(obj):
+        return obj.context.get("last_review", {}).get("score")
+
+
+class ProblemOut(Schema):
+    code: str
+    step_key: str | None
+    message: str
+
+
+class WorkflowBaseOut(ModelSchema):
+    category: CategoryOut | None
+    created_by: CreatorOut | None
+    problems: list[ProblemOut]
+    last_run: WorkflowRunListOut | None
+
+    class Meta:
+        model = Workflow
+        fields = [
+            "id", "name", "description", "is_active", "topics", "default_tags", "cron_expression",
+            "next_run_at", "created_at", "updated_at",
+        ]
+
+    @staticmethod
+    def resolve_last_run(obj):
+        return next(iter(obj.latest_runs), None)
+
+    @staticmethod
+    def resolve_problems(obj):
+        from apps.workflows.services import workflow_problems
+
+        return workflow_problems(obj)
+
+
+class WorkflowOut(WorkflowBaseOut):
+    steps: list[StepOut]
+
+
+class WorkflowListOut(WorkflowBaseOut):
+    step_count: int
+    kinds: list[StepKind]
+
+    @staticmethod
+    def resolve_step_count(obj):
+        return len(obj.steps.all())
+
+    @staticmethod
+    def resolve_kinds(obj):
+        return [step.kind for step in obj.steps.all()]
+
+
+class ConfigFieldOut(Schema):
+    name: str
+    type: Literal["int", "str", "enum"]
+    label: str
+    default: int | str | None
+    min: int | None = None
+    max: int | None = None
+    options: list[str] | None = None
+
+
+class StepKindOut(Schema):
+    kind: StepKind
+    label: str
+    description: str
+    needs_agent: bool
+    needs_article: bool
+    terminal: bool
+    config_fields: list[ConfigFieldOut]
+    vars: list[str]
+
+
+class WorkflowTemplateOut(Schema):
+    key: str = ""
+    name: str
+    description: str
+    workflow: WorkflowIn
+
+
+class WorkflowRunIn(Schema):
+    topic: str = Field(default="", max_length=300)
+    scheduled_for: datetime | None = None
+
+    @model_validator(mode="after")
+    def normalize(self) -> Self:
+        self.topic = " ".join(self.topic.split())
+        if self.scheduled_for is not None:
+            self.scheduled_for = _aware(self.scheduled_for)
+        return self
+
+
+class WorkflowRunFilters(Schema):
+    workflow_id: int | None = None
+    status: JobStatus | None = None

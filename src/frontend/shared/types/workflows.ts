@@ -1,0 +1,223 @@
+// Tipos dos fluxos de agentes (espelham /api/workflows, /api/workflow-runs).
+// Contrato: docs/fluxos-de-agentes.md.
+import type { CreatedBy, JobStatus } from './admin'
+import type { Agent, AgentCategory } from './agents'
+
+export type WorkflowKind = 'research' | 'draft' | 'rewrite' | 'image' | 'review' | 'publish'
+
+/** Variáveis disponíveis nas condições. */
+export type WorkflowVariable = 'score' | 'approved' | 'word_count' | 'has_cover' | 'iteration'
+
+export type WorkflowOperator = '>=' | '>' | '<=' | '<' | '==' | '!='
+
+/** Condição de uma transição. `null` em `when` = "senão". */
+export interface WorkflowCondition {
+  var: WorkflowVariable
+  op: WorkflowOperator
+  value: number | boolean
+}
+
+export interface WorkflowTransition {
+  when: WorkflowCondition | null
+  /** `key` de uma etapa ou `"end"`. */
+  goto: string
+}
+
+export type WorkflowConfig = Record<string, unknown>
+
+/** Corpo de uma etapa no POST/PATCH. */
+export interface WorkflowStepInput {
+  key: string
+  name: string
+  kind: WorkflowKind
+  agent_id: number | null
+  instructions: string
+  config: WorkflowConfig
+  transitions: WorkflowTransition[]
+}
+
+export interface WorkflowStepAgent {
+  id: number
+  name: string
+  provider: Agent['provider']
+  model: string
+}
+
+/** Etapa como o backend devolve (`StepOut`). */
+export interface WorkflowStep extends WorkflowStepInput {
+  id: number
+  position: number
+  agent: WorkflowStepAgent | null
+}
+
+/** Item de `GET /workflows/step-kinds`. */
+export interface WorkflowConfigField {
+  name: string
+  type: 'int' | 'str' | 'enum'
+  label: string
+  default?: string | number | boolean | null
+  min?: number
+  max?: number
+  options?: string[]
+}
+
+export interface WorkflowStepKind {
+  kind: WorkflowKind
+  label: string
+  description: string
+  needs_agent: boolean
+  needs_article: boolean
+  terminal: boolean
+  config_fields: WorkflowConfigField[]
+  vars: WorkflowVariable[]
+}
+
+export interface WorkflowProblem {
+  code: string
+  step_key: string | null
+  message: string
+}
+
+/** Corpo de `POST /workflows` (e do PATCH, parcial). */
+export interface WorkflowInput {
+  name: string
+  description?: string
+  is_active?: boolean
+  topics?: string[]
+  category_id?: number | null
+  default_tags?: string[]
+  cron_expression?: string
+  steps: WorkflowStepInput[]
+}
+
+export interface WorkflowPatch extends Partial<Omit<WorkflowInput, 'steps'>> {
+  steps?: WorkflowStepInput[]
+}
+
+export type WorkflowRunStatus = JobStatus
+export type WorkflowTrigger = 'manual' | 'scheduled' | 'recurring'
+export type WorkflowOutcome = 'published' | 'scheduled' | 'review' | 'draft' | null
+export type WorkflowStepRunStatus = 'running' | 'succeeded' | 'failed' | 'skipped'
+
+export interface WorkflowArticleRef {
+  id: number
+  slug: string
+  title: string
+  status: string
+}
+
+/** `WorkflowRunListOut`. */
+export interface WorkflowRunListItem {
+  id: number
+  workflow: { id: number; name: string }
+  trigger: WorkflowTrigger
+  topic: string
+  scheduled_for: string | null
+  status: WorkflowRunStatus
+  outcome: WorkflowOutcome
+  current_step: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+  article: WorkflowArticleRef | null
+  error: string | null
+  error_code: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  created_by?: CreatedBy | null
+}
+
+export type WorkflowRun = WorkflowRunListItem
+
+/** `GET /workflows` (mini-diagrama pronto). */
+export interface WorkflowListItem extends Workflow {
+  step_count: number
+  /** Kinds na ordem das etapas. */
+  kinds: WorkflowKind[]
+}
+
+export interface Workflow {
+  id: number
+  name: string
+  description: string
+  is_active: boolean
+  topics: string[]
+  category: AgentCategory | null
+  default_tags: string[]
+  cron_expression: string
+  next_run_at: string | null
+  created_by: CreatedBy | null
+  created_at: string
+  updated_at: string
+  last_run: WorkflowRunListItem | null
+  /** Ex.: etapa com agente excluído. */
+  problems: WorkflowProblem[]
+}
+
+export interface WorkflowDetail extends Workflow {
+  steps: WorkflowStep[]
+}
+
+/** `WorkflowTemplateOut`: `WorkflowIn` com `agent_id` nulo. */
+export interface WorkflowTemplate {
+  key: string
+  name: string
+  description: string
+  workflow: WorkflowInput
+}
+
+export interface WorkflowArticleOutput {
+  title?: string
+  excerpt?: string
+  content?: string
+  meta_description?: string
+  tags?: string[]
+}
+
+/** `StepRun.output` — os campos variam por kind. */
+export interface WorkflowStepOutput {
+  notes?: string
+  article?: WorkflowArticleOutput
+  cover_image_url?: string
+  media_id?: number
+  prompt?: string
+  score?: number
+  approved?: boolean
+  feedback?: string
+  issues?: string[]
+  article_id?: number
+  slug?: string
+  status?: string
+}
+
+/** `StepRunOut`. */
+export interface WorkflowStepRun {
+  id: number
+  step_key: string
+  step_name: string
+  kind: WorkflowKind
+  iteration: number
+  status: WorkflowStepRunStatus
+  summary: string
+  output: WorkflowStepOutput | null
+  error: string | null
+  input_tokens: number | null
+  output_tokens: number | null
+  model_used: string | null
+  started_at: string | null
+  finished_at: string | null
+}
+
+/** `WorkflowRunOut` (com as etapas executadas e o snapshot do fluxo). */
+export interface WorkflowRunDetail extends WorkflowRunListItem {
+  steps: WorkflowStepRun[]
+  /** Snapshot do fluxo no momento da execução. */
+  workflow_steps: WorkflowStep[]
+  final_score: number | null
+}
+
+/** Corpo de `POST /workflows/{id}/runs`. */
+export interface WorkflowRunInput {
+  topic?: string
+  scheduled_for?: string
+}

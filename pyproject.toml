@@ -1,0 +1,60 @@
+[project]
+name = "backend"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "matheus", email = "matheushacksv@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    # <3.4: apps/agents/writer.py (_ErrorCapture) depende de Model.invoke; revalidar ao atualizar
+    "agno>=3.3.2,<3.4",
+    "anthropic>=2.20.0",
+    "boto3>=1.40",
+    "croniter>=7.0.0",
+    "cryptography>=51.0.1",
+    "defusedxml>=0.7",
+    "django>=6.1.4",
+    # <1.8: django-ninja-extra 0.31.7 quebra o /openapi.json com os webhooks do ninja 1.8
+    "django-ninja>=1.7.3,<1.8",
+    "django-ninja-extra>=0.31.7",
+    "django-ninja-jwt>=5.4.5",
+    "django-storages[s3]>=1.14.6",
+    "email-validator>=2.4.0",
+    "gunicorn>=27.0.1",
+    "openai>=3.66.0",
+    "pgvector>=0.5.1",
+    "pillow>=11",
+    "psycopg[binary]>=3.3.10",
+    "pypdfium2>=4.30",
+    "python-decouple>=3.8",
+    "whitenoise>=6.12.0",
+]
+
+[project.scripts]
+backend = "backend:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "django-stub>=0.1",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-django>=4.14.0",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "core.settings"
+pythonpath = ["src/backend"]
+testpaths = ["src/backend"]
+python_files = ["test_*.py"]
+addopts = "-ra --strict-markers --reuse-db"
+filterwarnings = ["ignore:No directory at:UserWarning"]
+
+[tool.coverage.run]
+source = ["src/backend"]
+omit = ["*/migrations/*", "*/tests/*", "*/manage.py", "*/asgi.py", "*/wsgi.py", "*/conftest.py"]

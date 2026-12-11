@@ -1,0 +1,160 @@
+import base64
+import json
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from openai import APIConnectionError, APIStatusError, OpenAI
+from pydantic import BaseModel, Field, ValidationError
+
+from apps.agents.knowledge import retrieve, with_references
+from apps.agents.models import WritingAgent
+from apps.agents.writer import (
+    AgnoArticleWriter,
+    GeneratedArticle,
+    TransientWriterError,
+    WriterError,
+    WritingBrief,
+    _metric,
+    build_research_prompt,
+    build_writing_prompt,
+    count_input_tokens,
+    web_search_tool,
+)
+from apps.workflows.models import StepKind
+
+
+class ResearchOutput(BaseModel):
+    notes: str
+
+
+class ReviewOutput(BaseModel):
+    score: int = Field(ge=0, le=100)
+    feedback: str
+    issues: list[str]
+
+
+@dataclass(frozen=True)
+class StepRequest:
+    kind: str
+    instructions: str
+    config: dict
+    context: dict
+    topic: str
+    api_key: str = field(repr=False)
+    agent: WritingAgent | None = None
+    avoid_titles: list[str] = field(default_factory=list)
+
+
+@dataclass
+class StepResult:
+    output: dict
+    summary: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model_used: str = ""
+    image_bytes: bytes | None = field(default=None, repr=False)
+
+
+class StepRunner(Protocol):
+    def run(self, request: StepRequest) -> StepResult: ...
+
+
+def get_runner() -> StepRunner:
+    return AgnoStepRunner()
+
+
+def _parse_output(schema, content):
+    try:
+        if isinstance(content, str):
+            return schema.model_validate_json(content)
+        return schema.model_validate(content)
+    except ValidationError as exc:
+        raise WriterError("o modelo não devolveu uma resposta estruturada válida") from exc
+
+
+def _generate_image(request):
+    config = request.config
+    article = request.context["article"]
+    model = config.get("model", "gpt-image-1")
+    prompt = (
+        "Crie uma imagem de capa editorial para o artigo abaixo. Evite texto sobreposto.\n"
+        f"Título: {article['title']}\nResumo: {article['excerpt']}\n"
+        f"Estilo: {config.get('style', '')}\n{request.instructions}"
+    )
+    try:
+        with OpenAI(api_key=request.api_key, max_retries=0, timeout=120) as client:
+            response = client.images.generate(model=model, prompt=prompt, size=config.get("size", "1536x1024"))
+    except APIConnectionError as exc:
+        raise TransientWriterError("falha temporária de conexão com a API de imagens") from exc
+    except APIStatusError as exc:
+        error = TransientWriterError if exc.status_code == 429 or exc.status_code >= 500 else WriterError
+        raise error(f"a API de imagens retornou HTTP {exc.status_code}") from exc
+    if not response.data or not response.data[0].b64_json:
+        raise WriterError("a API de imagens não devolveu uma imagem")
+    return StepResult(
+        {"prompt": prompt}, "Capa gerada", model_used=model,
+        input_tokens=response.usage.input_tokens if response.usage else 0,
+        output_tokens=response.usage.output_tokens if response.usage else 0,
+        image_bytes=base64.b64decode(response.data[0].b64_json),
+    )
+
+
+class AgnoStepRunner:
+    def run(self, request: StepRequest) -> StepResult:
+        if request.kind == StepKind.IMAGE:
+            return _generate_image(request)
+
+        agent = request.agent
+        brief = WritingBrief(
+            agent_name=agent.name, instructions=f"{agent.instructions}\n\n{request.instructions}",
+            language=agent.language, provider=agent.provider, model=agent.model, effort=agent.effort,
+            api_key=request.api_key, topic=request.topic, use_web_search=agent.use_web_search,
+            target_words=request.config.get("target_words", agent.target_words), avoid_titles=request.avoid_titles,
+        )
+        writer = AgnoArticleWriter()
+        prior_runs = []
+        context = request.context
+        match request.kind:
+            case StepKind.RESEARCH:
+                if agent.use_web_search:
+                    research = writer._run(brief, build_research_prompt(brief), tools=[web_search_tool(agent.provider)])
+                    prior_runs.append(research)
+                    prompt = f"Organize estas notas de pesquisa, mantendo suas fontes:\n{research.content}"
+                else:
+                    topic = request.topic or "um tema dentro da sua linha editorial"
+                    prompt = f"Reúna notas factuais para um artigo sobre {topic}. Indique as incertezas."
+                schema, key, summary = ResearchOutput, None, "Pesquisa concluída"
+            case StepKind.DRAFT:
+                prompt = build_writing_prompt(brief, context.get("research_notes"))
+                schema, key, summary = GeneratedArticle, "article", "Rascunho criado"
+            case StepKind.REWRITE:
+                review = context.get("last_review") or {}
+                feedback = review.get("feedback", "") if review.get("approved") is False else ""
+                prompt = (
+                    "Reescreva o artigo conforme as instruções da etapa. Use o feedback editorial quando disponível."
+                    f"\nFeedback: {feedback}\nArtigo: {json.dumps(context['article'], ensure_ascii=False)}"
+                )
+                schema, key, summary = GeneratedArticle, "article", "Artigo reescrito"
+            case StepKind.REVIEW:
+                prompt = (
+                    "Avalie a precisão, a clareza e a qualidade editorial do artigo. "
+                    "Dê nota inteira de 0 a 100, feedback e uma lista de problemas."
+                    f"\nArtigo: {json.dumps(context['article'], ensure_ascii=False)}"
+                )
+                schema, key, summary = ReviewOutput, None, "Artigo revisado"
+            case _:
+                raise WriterError(f"unsupported step kind: {request.kind}")
+
+        article = context.get("article") or {}
+        topic = request.topic or article.get("title") or " ".join(agent.topics)
+        prompt = with_references(prompt, retrieve(agent.pk, topic))
+        run = writer._run(brief, prompt, output_schema=schema)
+        parsed = _parse_output(schema, run.content).model_dump()
+        if request.kind == StepKind.REVIEW:
+            parsed["approved"] = parsed["score"] >= request.config.get("threshold", 80)
+        runs = [*prior_runs, run]
+        return StepResult(
+            {key: parsed} if key else parsed, summary,
+            input_tokens=sum(count_input_tokens(item, agent.provider) for item in runs),
+            output_tokens=sum(_metric(item, "output_tokens") for item in runs), model_used=run.model or agent.model,
+        )

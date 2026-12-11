@@ -1,0 +1,39 @@
+/* ============================================================
+   TOKENS, do protótipo v5 (enriquecedor_prototipo_v5_hero_*.html).
+   O protótipo empilha quatro camadas de CSS (V1 a V4), cada uma
+   sobrescrevendo a anterior; aqui está só o resultado final.
+   ============================================================ */
+:root {
+  /* Texto */
+  --ink: #111311;
+  --muted: #4e5751;
+
+  /* Verde da marca. `--green` é o do botão (o #17B867 do protótipo);
+     `--forest` é o do logo, para rótulo e número em fundo claro, onde o
+     verde claro não passa contraste. */
+  --green: #17b867;
+  --green-hover: #12a45c;
+  --forest: #286136;
+  --mint: #d9f3e5;
+
+  /* Superfícies. A página alterna claro e escuro por seção. */
+  --paper: #f5f5f3;
+  --white: #fff;
+  --line: #dfe3de;
+  --black: #050505;
+  --dark-1: #0e0f0e;
+  --dark-2: #191c19;
+  --dark-line: #344337;
+  --on-dark: #dee7e0;
+  --on-dark-muted: #b7c3b9;
+
+  --shadow: 0 16px 45px rgba(0, 0, 0, 0.09);
+  --radius: 14px;
+  --font: 'Poppins', 'Segoe UI', Arial, sans-serif;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Estado de erro do formulário (fundo escuro). */
+  --erro: #fca5a5;
+  --erro-bg: rgba(248, 113, 113, 0.1);
+  --erro-border: rgba(248, 113, 113, 0.35);
+}

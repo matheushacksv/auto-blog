@@ -1,0 +1,106 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    env_file: src/backend/.env
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${DB_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # minio/minio saiu do Docker Hub (a MinIO parou de publicar imagens); este espelho mantém o
+  # servidor + o cliente `mc`. Troque por outra imagem MinIO via MINIO_IMAGE se tiver uma.
+  minio:
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23}
+    restart: unless-stopped
+    command: server /bitnami/minio/data --console-address :9001
+    env_file: src/backend/.env
+    volumes:
+      - miniodata:/bitnami/minio/data
+    ports:
+      - "${MINIO_HOST_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-shot: cria o bucket (idempotente) e libera só download anônimo, para o navegador ler as imagens
+  minio-init:
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23}
+    env_file: src/backend/.env
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        BUCKET="$${S3_BUCKET:-media}"
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$BUCKET"
+        mc anonymous set download "local/$$BUCKET"
+
+  api:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    env_file: src/backend/.env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+    ports:
+      - "${API_HOST_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: .
+      target: runtime
+    restart: unless-stopped
+    command: ["python", "manage.py", "run_agents"]
+    env_file: src/backend/.env
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      RUN_MIGRATIONS: "0"
+    depends_on:
+      db:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+
+  web:
+    build:
+      context: src/frontend
+      target: runtime
+    restart: unless-stopped
+    environment:
+      # Server-side: o proxy /api/** do Nuxt fala com o Django pela rede do compose.
+      NUXT_API_BASE: http://api:8000
+      # URL pública do blog: canonical, og:url, sitemap, feeds e llms.txt. Em produção, o domínio real.
+      NUXT_PUBLIC_BLOG_URL: ${BLOG_PUBLIC_URL:-http://localhost:3000}
+    ports:
+      - "${WEB_HOST_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  pgdata:
+  miniodata:

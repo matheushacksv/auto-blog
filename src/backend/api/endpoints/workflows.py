@@ -1,0 +1,83 @@
+from ninja import Query, Router, Status
+from ninja.pagination import PageNumberPagination, paginate
+
+from apps.workflows import services
+from apps.workflows.schemas import (
+    StepKindOut,
+    WorkflowIn,
+    WorkflowListOut,
+    WorkflowOut,
+    WorkflowPatch,
+    WorkflowRunFilters,
+    WorkflowRunIn,
+    WorkflowRunListOut,
+    WorkflowRunOut,
+    WorkflowTemplateOut,
+)
+
+router = Router(tags=["Workflows"])
+
+
+@router.get("/workflows", response=list[WorkflowListOut])
+def list_workflows(request):
+    return services.list_workflows_service(request.auth)
+
+
+@router.post("/workflows", response={201: WorkflowOut})
+def create_workflow(request, data: WorkflowIn):
+    return Status(201, services.create_workflow_service(request.auth, **data.model_dump()))
+
+
+@router.get("/workflows/step-kinds", response=list[StepKindOut], exclude_unset=True)
+def list_step_kinds(request):
+    return services.list_step_kinds_service(request.auth)
+
+
+@router.get("/workflows/templates", response=list[WorkflowTemplateOut])
+def list_templates(request):
+    return services.list_templates_service(request.auth)
+
+
+@router.get("/workflows/{workflow_id}", response=WorkflowOut)
+def get_workflow(request, workflow_id: int):
+    return services.get_workflow_service(request.auth, workflow_id)
+
+
+@router.patch("/workflows/{workflow_id}", response=WorkflowOut)
+def update_workflow(request, workflow_id: int, data: WorkflowPatch):
+    changes = data.model_dump(exclude_unset=True)
+    if data.steps is not None:
+        changes["steps"] = [step.model_dump() for step in data.steps]
+    return services.update_workflow_service(request.auth, workflow_id, **changes)
+
+
+@router.delete("/workflows/{workflow_id}", response={204: None})
+def delete_workflow(request, workflow_id: int):
+    services.delete_workflow_service(request.auth, workflow_id)
+    return Status(204, None)
+
+
+@router.post("/workflows/{workflow_id}/runs", response={201: WorkflowRunOut})
+def create_run(request, workflow_id: int, data: WorkflowRunIn):
+    return Status(201, services.create_run_service(request.auth, workflow_id, **data.model_dump()))
+
+
+@router.get("/workflow-runs", response=list[WorkflowRunListOut])
+@paginate(PageNumberPagination, page_size=20)
+def list_runs(request, filters: Query[WorkflowRunFilters]):
+    return services.list_runs_service(request.auth, **filters.model_dump())
+
+
+@router.get("/workflow-runs/{run_id}", response=WorkflowRunOut)
+def get_run(request, run_id: int):
+    return services.get_run_service(request.auth, run_id)
+
+
+@router.post("/workflow-runs/{run_id}/cancel", response=WorkflowRunOut)
+def cancel_run(request, run_id: int):
+    return services.cancel_run_service(request.auth, run_id)
+
+
+@router.post("/workflow-runs/{run_id}/retry", response=WorkflowRunOut)
+def retry_run(request, run_id: int):
+    return services.retry_run_service(request.auth, run_id)

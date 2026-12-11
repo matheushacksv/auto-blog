@@ -1,0 +1,44 @@
+/* ============================================================
+   ADMIN: estilos compartilhados (carregado só pelo layout admin e
+   pelo login, não pelas páginas públicas). Usa os tokens do blog.
+   ============================================================ */
+:root {
+  --a-danger: #b42318;
+  --a-danger-bg: #fdecea;
+  --a-warn: #7a5200;
+  --a-warn-bg: #fff3d6;
+  --a-info: #1f4b99;
+  --a-info-bg: #e3edff;
+  --a-radius: 10px;
+}
+
+/* Controles de formulário (AdminInput/Textarea/Select/TagsInput). */
+.a-control {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #c9d0ca;
+  border-radius: var(--a-radius);
+  background: var(--white);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.4;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.a-control::placeholder { color: #7a847d; }
+.a-control:hover:not(:disabled) { border-color: #9aa59d; }
+.a-control:focus-visible { outline: 3px solid var(--green); outline-offset: 1px; border-color: var(--forest); }
+.a-control:disabled { background: #eef0ed; color: var(--muted); cursor: not-allowed; }
+.a-control[aria-invalid='true'] { border-color: var(--a-danger); }
+
+/* Botões do admin: estendem o .btn do design system. */
+.btn.btn-sm { min-height: 38px; padding: 8px 16px; font-size: 14px; }
+.btn.btn-ghost {
+  background: var(--white);
+  color: var(--ink);
+  border: 1px solid #c9d0ca;
+}
+.btn.btn-ghost:hover { background: #f0f2ef; box-shadow: none; }
+.btn.btn-danger { background: var(--a-danger); }
+.btn.btn-danger:hover { background: #8f1c12; box-shadow: none; }
+.btn:disabled { cursor: not-allowed; }

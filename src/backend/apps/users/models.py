@@ -33,6 +33,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     joined_at = models.DateTimeField(auto_now_add=True)
     deactivate_at = models.DateTimeField(null=True, blank=True)
     session_version = models.PositiveIntegerField(default=0, db_default=0)
+    must_change_password = models.BooleanField(default=False, db_default=False)
 
     USERNAME_FIELD = "email"
     EMAIL_FIELD = "email"

@@ -95,6 +95,7 @@ NINJA_JWT = {
     "TOKEN_OBTAIN_PAIR_INPUT_SCHEMA": "api.auth.SessionTokenPairInput",
     "TOKEN_OBTAIN_PAIR_REFRESH_INPUT_SCHEMA": "api.auth.SessionTokenRefreshInput",
 }
+PASSWORD_RESET_TIMEOUT = 3600
 
 DATABASES = {
     "default": {

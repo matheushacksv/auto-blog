@@ -24,7 +24,7 @@ async function submit() {
       method: 'POST',
       body: { email: email.value.trim(), password: password.value },
     })
-    await navigateTo(safeNext(route.query.next))
+    await navigateTo(user.value.must_change_password ? '/admin/trocar-senha' : safeNext(route.query.next))
   } catch (e) {
     const err = e as { response?: { status: number }; statusCode?: number; data?: unknown }
     error.value = parseApiError(err.response?.status ?? err.statusCode ?? 0, err.data).message

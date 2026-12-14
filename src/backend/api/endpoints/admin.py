@@ -35,3 +35,8 @@ def create_administrator_endpoint(request, data: CreateAdministrator):
 @router.patch("/administrators/{administrator_id}", response=AdminUserOut)
 def update_administrator_endpoint(request, administrator_id: int, data: UpdateAdministrator):
     return user_services.update_administrator_service(request.auth, administrator_id, data.action)
+
+
+@router.post("/administrators/{administrator_id}/reset-link")
+def administrator_reset_link(request, administrator_id: int):
+    return user_services.reset_link_service(request.auth, administrator_id)

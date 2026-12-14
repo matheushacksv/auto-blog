@@ -20,6 +20,23 @@ class AuthorOut(ModelSchema):
 
 class AdminUserOut(UserOut):
     is_superuser: bool
+    must_change_password: bool
+
+
+class PasswordInput(Schema):
+    password: str = Field(min_length=1, max_length=128)
+    repeat_password: str = Field(min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def matching(self):
+        if self.password != self.repeat_password:
+            raise ValueError("passwords do not match")
+        return self
+
+
+class ResetPasswordInput(PasswordInput):
+    uid: str = Field(max_length=64)
+    token: str = Field(max_length=128)
 
 
 class CreateUser(Schema):
@@ -46,7 +63,7 @@ class CreateAdministrator(CreateUser):
 
 
 class UpdateAdministrator(Schema):
-    action: Literal["deactivate", "reactivate", "promote"]
+    action: Literal["deactivate", "reactivate", "promote", "demote"]
 
 
 class UpdateUser(Schema):

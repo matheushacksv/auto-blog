@@ -17,6 +17,13 @@ class SessionJWTAuth(JWTAuth):
             raise AuthenticationFailed("User session was revoked")
         return user
 
+    def authenticate(self, request, token):
+        user = super().authenticate(request, token)
+        permitted = request.path == "/api/me/password" or (request.path == "/api/me" and request.method == "GET")
+        if user.must_change_password and not permitted:
+            raise AuthenticationFailed("Password change required")
+        return user
+
 
 class SessionTokenPairInput(TokenObtainPairInputSchema):
     @classmethod

@@ -31,15 +31,40 @@ const form = reactive({ name: '', email: '', password: '', repeat_password: '' }
 const fields = ref<Record<string, string>>({})
 const formError = ref('')
 
-type AccessAction = 'deactivate' | 'reactivate' | 'promote'
+type AccessAction = 'deactivate' | 'reactivate' | 'promote' | 'demote'
 const accessLabels = {
   deactivate: { button: 'Desativar', title: 'Desativar administrador?', success: 'Administrador desativado.' },
   reactivate: { button: 'Reativar', title: 'Reativar administrador?', success: 'Administrador reativado.' },
   promote: { button: 'Tornar superusuário', title: 'Conceder acesso de superusuário?', success: 'Acesso de superusuário concedido.' },
+  demote: { button: 'Remover superusuário', title: 'Remover acesso de superusuário?', success: 'Acesso de superusuário removido.' },
 } satisfies Record<AccessAction, { button: string; title: string; success: string }>
 const pendingAction = ref<{ account: Administrator; action: AccessAction } | null>(null)
 const changingAccess = ref(false)
 const accessError = ref('')
+const resetLink = ref('')
+const generatingLink = ref(false)
+async function copyResetLink() {
+  try {
+    await navigator.clipboard.writeText(resetLink.value)
+    toast.success('Link copiado.')
+  } catch {
+    accessError.value = 'Não foi possível copiar. Selecione e copie o link.'
+  }
+}
+async function createResetLink(account: Administrator) {
+  if (generatingLink.value) return
+  accessError.value = ''
+  resetLink.value = ''
+  generatingLink.value = true
+  try {
+    const data = await api.post<{ uid: string; token: string }>(`/admin/administrators/${account.id}/reset-link`)
+    resetLink.value = `${window.location.origin}/admin/redefinir-senha#${encodeURIComponent(data.uid)}/${encodeURIComponent(data.token)}`
+  } catch (err) {
+    accessError.value = err instanceof Error ? err.message : 'Não foi possível gerar o link.'
+  } finally {
+    generatingLink.value = false
+  }
+}
 const accessDialog = computed({
   get: () => pendingAction.value !== null,
   set: (open) => { if (!open) pendingAction.value = null },
@@ -112,6 +137,13 @@ async function createAdministrator() {
 
     <p v-if="!canManage" class="notice" role="alert">Apenas superusuários podem gerenciar administradores.</p>
     <template v-else>
+      <div v-if="resetLink" class="create-card notice">
+        <p>Link válido por uma hora. Envie somente à pessoa responsável pela conta.</p>
+        <input readonly :value="resetLink" aria-label="Link de redefinição" @focus="($event.target as HTMLInputElement).select()">
+        <button type="button" class="btn btn-sm" @click="copyResetLink">Copiar link</button>
+        <button type="button" class="btn btn-ghost btn-sm" @click="resetLink = ''">Fechar</button>
+      </div>
+      <p v-if="accessError && !pendingAction" class="notice" role="alert">{{ accessError }}</p>
       <AdminCard v-if="showForm" title="Novo administrador" class="create-card">
         <form class="create-form" :aria-busy="saving" @submit.prevent="createAdministrator">
           <p class="hint">Esta conta pode usar o painel. Apenas superusuários gerenciam acessos.</p>
@@ -151,8 +183,12 @@ async function createAdministrator() {
           <template #cell-joined_at="{ row }">{{ formatDateTime(row.joined_at) }}</template>
           <template #actions="{ row }">
             <div v-if="row.id !== user?.id" class="row-actions" role="group" :aria-label="`Ações para ${row.email}`">
+              <button v-if="row.is_active" class="btn btn-ghost btn-sm" type="button" :disabled="generatingLink" @click="createResetLink(row)">Gerar link de senha</button>
               <button v-if="row.is_active && !row.is_superuser" class="btn btn-ghost btn-sm" type="button" @click="confirmAccess(row, 'promote')">
                 {{ accessLabels.promote.button }}
+              </button>
+              <button v-if="row.is_superuser" class="btn btn-ghost btn-sm" type="button" @click="confirmAccess(row, 'demote')">
+                {{ accessLabels.demote.button }}
               </button>
               <button v-if="row.is_active" class="btn btn-ghost btn-sm" type="button" @click="confirmAccess(row, 'deactivate')">
                 {{ accessLabels.deactivate.button }}
@@ -182,7 +218,8 @@ async function createAdministrator() {
             A conta pode entrar novamente com a senha cadastrada.
             <template v-if="pendingAction.account.is_superuser">O acesso de superusuário será restaurado.</template>
           </p>
-          <p v-else>A conta poderá gerenciar outros administradores. A pessoa precisa entrar novamente para usar esse acesso.</p>
+          <p v-else-if="pendingAction.action === 'promote'">A conta poderá gerenciar outros administradores. A pessoa precisa entrar novamente para usar esse acesso.</p>
+          <p v-else>A conta deixará de gerenciar administradores. As sessões abertas serão encerradas.</p>
           <p v-if="accessError" class="notice" role="alert">{{ accessError }}</p>
         </template>
       </AdminConfirmDialog>

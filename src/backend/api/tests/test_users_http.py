@@ -89,6 +89,36 @@ class TestAdministrators:
         "repeat_password": STRONG_PASSWORD,
     }
 
+    def test_first_login_and_one_use_reset_link(self, api, api_as, user_factory):
+        manager = api_as(user_factory(is_staff=True, is_superuser=True))
+        created = manager.post(self.path, self.payload).json()
+        login = {"email": created["email"], "password": STRONG_PASSWORD}
+        tokens = api.post("/token/pair", login).json()
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {tokens['access']}"}
+        assert api.get("/me", **auth).json()["must_change_password"] is True
+        assert api.get("/admin/summary", **auth).status_code == 401
+        new_password = "Changed-Password-987!"
+        assert api.post("/me/password", {"password": new_password, "repeat_password": new_password}, **auth).status_code == 204
+        assert api.get("/me", **auth).status_code == 401
+        new_tokens = api.post("/token/pair", {"email": created["email"], "password": new_password}).json()
+        assert api.get("/me", HTTP_AUTHORIZATION=f"Bearer {new_tokens['access']}").json()["must_change_password"] is False
+        link = manager.post(f"{self.path}/{created['id']}/reset-link", {}).json()
+        reset = {**link, "password": "Another-Password-789!", "repeat_password": "Another-Password-789!"}
+        assert api.post("/password-reset", reset).status_code == 204
+        assert api.post("/password-reset", reset).status_code == 422
+        assert api.get("/me", HTTP_AUTHORIZATION=f"Bearer {new_tokens['access']}").status_code == 401
+
+    def test_demote_revokes_session_and_self_demotion_is_blocked(self, api, api_as, user_factory):
+        manager = user_factory(is_staff=True, is_superuser=True)
+        other = user_factory(is_staff=True, is_superuser=True)
+        client = api_as(manager)
+        tokens = api.post("/token/pair", {"email": other.email, "password": STRONG_PASSWORD}).json()
+        assert client.patch(f"{self.path}/{manager.pk}", {"action": "demote"}).status_code == 409
+        response = client.patch(f"{self.path}/{other.pk}", {"action": "demote"})
+        assert response.status_code == 200 and response.json()["is_superuser"] is False
+        assert api.get("/me", HTTP_AUTHORIZATION=f"Bearer {tokens['access']}").status_code == 401
+        assert api.post("/token/refresh", {"refresh": tokens["refresh"]}).status_code == 401
+
     def test_requires_superuser_for_list_and_create(self, api, staff_api, reader_api):
         for client, status in ((api, 401), (staff_api, 403), (reader_api, 403)):
             assert client.get(self.path).status_code == status

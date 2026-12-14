@@ -7,12 +7,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.agents.experience import experience_material
 from apps.agents.models import WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, generated_article_author
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop, slop_penalty
 from apps.agents.writer import GeneratedArticle, WriterError
+from apps.articles.embeddings import find_duplicate_article
 from apps.articles.models import Article
 from apps.articles.schemas import ArticleIn
 from apps.articles.services import create_article_service, internal_link_candidates
@@ -278,11 +280,20 @@ def _run_step(run, step, runner):
     recent_articles = Article.objects.all()
     if category_id is not None:
         recent_articles = recent_articles.filter(category_id=category_id)
+    article = run.context.get("article") or {}
+    topic = run.topic or article.get("title") or (" ".join(agent.topics) if agent else "")
+    experience = run.context.get("experience", [])
+    if kind in {StepKind.DRAFT, StepKind.REWRITE}:
+        experience = experience_material(topic, agent.pk)
+        run.context["experience"] = experience
+    link_topic = topic if kind in {StepKind.DRAFT, StepKind.REWRITE} else None
+    links = internal_link_candidates(topic=link_topic)
     return (runner or get_runner()).run(StepRequest(
         kind=kind, instructions=step["instructions"], config=step["config"], context=run.context,
         topic=run.topic, api_key=api_key, agent=agent,
         avoid_titles=list(recent_articles.order_by("-created_at").values_list("title", flat=True)[:AVOID_TITLES_LIMIT]),
-        internal_links=internal_link_candidates(),
+        internal_links=links,
+        experience=experience,
     ))
 
 
@@ -311,6 +322,7 @@ def _advance(run, step, attempt, result):
     match step["kind"]:
         case StepKind.RESEARCH:
             context["research_notes"] = output["notes"]
+            context["sources"] = output.get("sources", [])
         case StepKind.DRAFT | StepKind.REWRITE:
             context["article"] = output["article"]
         case StepKind.IMAGE:
@@ -323,22 +335,45 @@ def _advance(run, step, attempt, result):
             hits = detect_slop(
                 f"{article.get('content', '')}\n{article.get('title', '')}\n{article.get('excerpt', '')}"
             )
-            penalty = slop_penalty(hits)
+            slop_penalty_value = slop_penalty(hits)
             llm_score = output["score"]
+            unsupported_claims = list(output.get("unsupported_claims") or [])
+            fact_penalty = min(25, 5 * len(unsupported_claims))
+            experience_penalty = 10 if context.get("experience") and output.get("experience_used") is False else 0
+            exclude_ids = {run.article_id, getattr(run, "target_article_id", None)}
+            duplicate = find_duplicate_article(article, exclude_ids=exclude_ids)
+            duplicate_penalty = 15 if duplicate else 0
+            penalty = slop_penalty_value + fact_penalty + experience_penalty + duplicate_penalty
             score = max(0, llm_score - penalty)
             output = {**output, "score": score}
+            issues = list(output.get("issues") or [])
             if hits:
-                issues = [
-                    *output.get("issues", []),
+                issues.append(
                     "Remova clichês de IA: "
-                    + ", ".join(f"{hit['phrase']} ({hit['count']}×)" for hit in hits),
-                ]
-                output["issues"] = issues
+                    + ", ".join(f"{hit['phrase']} ({hit['count']}×)" for hit in hits)
+                )
+            if unsupported_claims:
+                issues.append("Afirmações sem fonte: " + "; ".join(unsupported_claims))
+            if experience_penalty:
+                issues.append("Use ao menos um case ou dado real da base de conhecimento")
+            if duplicate:
+                issues.append(f"Tema muito parecido com: {duplicate['title']} (/artigos/{duplicate['slug']})")
+            output["issues"] = issues
             output["approved"] = score >= step["config"].get("threshold", 80)
-            output["slop"] = {"hits": hits, "penalty": penalty, "llm_score": llm_score}
+            output["slop"] = {"hits": hits, "penalty": slop_penalty_value, "llm_score": llm_score}
+            output["penalties"] = {
+                "slop": slop_penalty_value,
+                "fact_check": fact_penalty,
+                "experience": experience_penalty,
+                "duplicate": duplicate_penalty,
+            }
+            output["fact_check"] = {"unsupported_claims": unsupported_claims}
+            output["duplicate_of"] = (
+                {"title": duplicate["title"], "slug": duplicate["slug"]} if duplicate else None
+            )
             context["last_review"] = {
                 **{key: output[key] for key in ("score", "approved", "feedback")},
-                "issues": output.get("issues", []),
+                "issues": issues,
             }
         case StepKind.PUBLISH:
             _save_article(run, step["config"].get("status", "published"))

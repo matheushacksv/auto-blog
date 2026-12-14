@@ -59,6 +59,7 @@ class Article(models.Model):
 
     # Embedding semântico (busca/artigos relacionados/RAG do agente de escrita).
     embedding = VectorField(dimensions=settings.EMBEDDING_DIMENSIONS, null=True, blank=True)
+    embedding_hash = models.CharField(max_length=64, blank=True, default="", editable=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

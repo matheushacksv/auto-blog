@@ -271,6 +271,17 @@ describe('formulário de agente', () => {
     await input.trigger('keydown', { key: 'Enter' })
   }
 
+  it('permite limitar o agente aos fluxos e oculta publicação e agendamento individuais', async () => {
+    const w = await mountForm()
+    await w.find('input[maxlength="100"]').setValue('Agente de fluxo')
+    const toggle = w.findAll('[role="switch"]').find((item) => item.attributes('aria-checked') === 'false')!
+    await toggle.trigger('click')
+    expect(w.text()).not.toContain('Enviar para revisão')
+    expect(w.text()).toContain('Execuções individuais pendentes ficam pausadas.')
+    await w.find('form').trigger('submit')
+    await vi.waitFor(() => expect(last('POST', '/agents')?.body).toMatchObject({ flow_only: true }))
+  })
+
   it('cria com os padrões e envia o payload completo', async () => {
     const w = await mountForm()
     expect((w.find('textarea').element as HTMLTextAreaElement).value).toContain('Grupo Enriquecedor')

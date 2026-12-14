@@ -51,7 +51,7 @@ function onCreated(job: Job) {
     <AdminPageHeader :title="data?.agent.name ?? 'Agente'" subtitle="Edite as instruções, o modelo e o agendamento.">
       <template #actions>
         <NuxtLink to="/admin/agentes" class="btn btn-ghost btn-sm"><AppIcon name="arrow-left" :size="16" /> Agentes</NuxtLink>
-        <button v-if="data" type="button" class="btn btn-sm" @click="genOpen = true"><AppIcon name="play" :size="14" /> Gerar agora</button>
+        <button v-if="data && !data.agent.flow_only" type="button" class="btn btn-sm" @click="genOpen = true"><AppIcon name="play" :size="14" /> Gerar agora</button>
       </template>
     </AdminPageHeader>
 

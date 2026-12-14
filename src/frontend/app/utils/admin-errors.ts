@@ -45,6 +45,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   credential_missing: 'Não há chave de API para o provedor deste agente. Cadastre em Chaves de API.',
   credential_unreadable: 'Não foi possível ler a chave salva. Salve a chave de novo.',
   agent_inactive: 'O agente está inativo. Ative-o para gerar um artigo.',
+  agent_flow_only: 'Este agente trabalha apenas em fluxos.',
   publish_at_requires_publish_mode: 'Publicação agendada só vale para agentes que publicam direto.',
   topic_required: 'Informe um tema: este agente não tem temas cadastrados.',
   recurring_needs_topics: 'Agentes com agendamento precisam de pelo menos um tema.',

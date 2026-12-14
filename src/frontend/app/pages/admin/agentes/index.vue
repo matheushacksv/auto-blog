@@ -102,12 +102,12 @@ function onCreated(job: Job) {
       <template #cell-model="{ row }">
         {{ PROVIDER_LABEL[row.provider] ?? row.provider }}<small class="sub mono">{{ row.model }}</small>
       </template>
-      <template #cell-cron_expression="{ row }">{{ describeCron(row.cron_expression) }}</template>
+      <template #cell-cron_expression="{ row }">{{ row.flow_only ? 'Apenas em fluxos' : describeCron(row.cron_expression) }}</template>
       <template #cell-next_run_at="{ row }">
         <time v-if="row.next_run_at && row.is_active" :datetime="row.next_run_at">{{ formatDateTime(row.next_run_at) }}</time>
         <span v-else class="muted">-</span>
       </template>
-      <template #cell-publish_mode="{ row }">{{ PUBLISH_MODE_LABEL[row.publish_mode as 'review' | 'publish'] }}</template>
+      <template #cell-publish_mode="{ row }">{{ row.flow_only ? 'Definida pelo fluxo' : PUBLISH_MODE_LABEL[row.publish_mode as 'review' | 'publish'] }}</template>
       <template #cell-is_active="{ row }">
         <span @click.stop>
           <AdminToggle :model-value="row.is_active" :disabled="busy[row.id]" :label="row.is_active ? 'Ativo' : 'Inativo'" @update:model-value="toggle(row, $event)" />
@@ -115,7 +115,7 @@ function onCreated(job: Job) {
       </template>
       <template #actions="{ row }">
         <div class="acts">
-          <button type="button" class="btn btn-ghost btn-sm" @click="generating = row"><AppIcon name="play" :size="14" /> Gerar agora</button>
+          <button v-if="!row.flow_only" type="button" class="btn btn-ghost btn-sm" @click="generating = row"><AppIcon name="play" :size="14" /> Gerar agora</button>
           <NuxtLink :to="`/admin/agentes/${row.id}`" class="btn btn-ghost btn-sm" :aria-label="`Editar ${row.name}`"><AppIcon name="pencil" :size="14" /> Editar</NuxtLink>
         </div>
       </template>

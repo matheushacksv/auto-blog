@@ -33,6 +33,7 @@ const form = reactive({
   provider: (a?.provider ?? first?.provider ?? 'anthropic') as ProviderName,
   effort: (a?.effort ?? 'high') as AgentEffort,
   publish_mode: (a?.publish_mode ?? 'review') as PublishMode,
+  flow_only: a?.flow_only ?? false,
   cron_expression: a?.cron_expression ?? '',
   is_active: a?.is_active ?? true,
 })
@@ -90,6 +91,7 @@ function payload(): AgentPayload {
     effort: form.effort,
     use_web_search: form.use_web_search,
     publish_mode: form.publish_mode,
+    flow_only: form.flow_only,
     cron_expression: form.cron_expression.trim(),
     is_active: form.is_active,
   }
@@ -139,7 +141,7 @@ function validate(): boolean {
   }
   const c = cronProblem(p.cron_expression)
   if (c) e.cron_expression = c
-  else if (p.cron_expression && !p.topics.length) e.topics = 'Agendamento precisa de pelo menos um tema para o agente sortear.'
+  else if (!p.flow_only && p.cron_expression && !p.topics.length) e.topics = 'Agendamento precisa de pelo menos um tema para o agente sortear.'
   for (const k of Object.keys(errors)) delete errors[k]
   Object.assign(errors, e)
   return !Object.keys(e).length
@@ -280,6 +282,10 @@ defineExpose({ dirty })
       </div>
 
       <div class="column">
+        <AdminCard title="Como o agente trabalha">
+          <AdminToggle v-model="form.flow_only" label="Apenas em fluxos" />
+          <p class="hint flow-only-hint">Quando ativo, este agente só participa de fluxos. Execuções individuais pendentes ficam pausadas.</p>
+        </AdminCard>
         <AdminCard title="Modelo de IA">
           <div class="stack">
             <div class="cols">
@@ -307,7 +313,7 @@ defineExpose({ dirty })
           </div>
         </AdminCard>
 
-        <AdminCard title="Publicação">
+        <AdminCard v-if="!form.flow_only" title="Publicação">
           <fieldset class="modes">
             <legend class="sr-only">Modo de publicação</legend>
             <label class="mode" :class="{ on: form.publish_mode === 'review' }">
@@ -325,7 +331,7 @@ defineExpose({ dirty })
           </p>
         </AdminCard>
 
-        <details ref="scheduling">
+        <details v-if="!form.flow_only" ref="scheduling">
           <summary>Agendamento <small>{{ form.cron_expression ? 'Configurado' : 'Manual' }}</small></summary>
           <div class="stack">
             <AdminCronBuilder v-model="form.cron_expression" :error="errors.cron_expression" />
@@ -376,6 +382,7 @@ details[open] .stack { margin-top: 16px; }
 .banner.warn { margin-top: 14px; background: var(--a-warn-bg); color: var(--a-warn); }
 .banner a { margin-left: auto; font-weight: 600; text-decoration: underline; }
 .hint { margin: 0; font-size: 13px; color: var(--muted); }
+.flow-only-hint { margin-top: 8px; }
 .hint a { color: var(--forest); font-weight: 600; text-decoration: underline; }
 .modes { display: grid; gap: 10px; border: 0; padding: 0; margin: 0; }
 .mode { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border: 1px solid #c9d0ca; border-radius: var(--a-radius); cursor: pointer; }

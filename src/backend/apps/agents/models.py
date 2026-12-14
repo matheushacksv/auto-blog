@@ -59,6 +59,7 @@ class WritingAgent(models.Model):
     effort = models.CharField(max_length=8, choices=Effort, default=Effort.HIGH)
     use_web_search = models.BooleanField(default=True)
     publish_mode = models.CharField(max_length=8, choices=PublishMode, default=PublishMode.REVIEW)
+    flow_only = models.BooleanField(default=False, db_default=False)
 
     # Recorrência (cron no fuso settings.TIME_ZONE); vazio = só execuções manuais/agendadas
     cron_expression = models.CharField(max_length=100, blank=True)

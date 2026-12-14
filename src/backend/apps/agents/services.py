@@ -55,7 +55,7 @@ def _resolve_category(category_id: int | None) -> Category | None:
 
 
 def _refresh_next_run(agent: WritingAgent) -> None:
-    agent.next_run_at = next_run(agent.cron_expression) if agent.cron_expression and agent.is_active else None
+    agent.next_run_at = next_run(agent.cron_expression) if agent.cron_expression and agent.is_active and not agent.flow_only else None
 
 
 def _save_agent(agent: WritingAgent) -> None:
@@ -82,7 +82,7 @@ def update_agent_service(user, agent_id: int, /, **data) -> WritingAgent:
         agent.category = _resolve_category(data.pop("category_id"))
     for field, value in data.items():
         setattr(agent, field, value)
-    if agent.cron_expression and not agent.topics:
+    if agent.cron_expression and not agent.topics and not agent.flow_only:
         raise InvalidData(
             "recurring agents (cron_expression) need at least one topic",
             code="recurring_needs_topics",
@@ -94,7 +94,7 @@ def update_agent_service(user, agent_id: int, /, **data) -> WritingAgent:
         raise InvalidData(
             f"model '{agent.model}' is not a valid {agent.provider} model id", code="invalid_model", field="model"
         )
-    if {"cron_expression", "is_active"} & data.keys():
+    if {"cron_expression", "is_active", "flow_only"} & data.keys():
         _refresh_next_run(agent)
     _save_agent(agent)
     return agent
@@ -152,6 +152,8 @@ def create_job_service(
     agent = get_agent_service(user, agent_id)
     if not agent.is_active:
         raise InvalidData("agent is inactive", code="agent_inactive")
+    if agent.flow_only:
+        raise InvalidData("agent is restricted to workflows", code="agent_flow_only")
     if publish_at and agent.publish_mode != WritingAgent.PublishMode.PUBLISH:
         raise InvalidData(
             "publish_at requires an agent with publish_mode 'publish'",
@@ -192,6 +194,8 @@ def retry_job_service(user, job_id: int) -> GenerationJob:
     job = GenerationJob.objects.select_for_update().get(pk=job.pk)
     if job.status not in {GenerationJob.Status.FAILED, GenerationJob.Status.CANCELLED}:
         raise Conflict(f"only failed or cancelled jobs can be retried (job is {job.status})", code="job_not_retryable")
+    if job.agent.flow_only:
+        raise InvalidData("agent is restricted to workflows", code="agent_flow_only")
     now = timezone.now()
     if job.publish_at and job.publish_at < now:
         job.publish_at = None
@@ -218,7 +222,7 @@ def enqueue_recurring_jobs(now: datetime | None = None) -> int:
     with transaction.atomic():
         due = (
             WritingAgent.objects.select_for_update(skip_locked=True)
-            .filter(is_active=True, next_run_at__lte=now)
+            .filter(is_active=True, flow_only=False, next_run_at__lte=now)
             .exclude(cron_expression="")
         )
         for agent in due:
@@ -256,7 +260,7 @@ def claim_next_job(now: datetime | None = None) -> GenerationJob | None:
     with transaction.atomic():
         job = (
             GenerationJob.objects.select_for_update(skip_locked=True, of=("self",))
-            .filter(status=GenerationJob.Status.PENDING, scheduled_for__lte=now, agent__is_active=True)
+            .filter(status=GenerationJob.Status.PENDING, scheduled_for__lte=now, agent__is_active=True, agent__flow_only=False)
             .order_by("scheduled_for", "pk")
             .first()
         )

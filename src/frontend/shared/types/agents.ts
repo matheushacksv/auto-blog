@@ -37,6 +37,7 @@ export interface AgentDocument {
 }
 
 export interface Agent {
+  flow_only?: boolean
   documents?: AgentDocument[]
   id: number
   name: string
@@ -63,6 +64,7 @@ export interface Agent {
 
 /** Corpo de `POST /agents` (e do PATCH, parcial). */
 export interface AgentPayload {
+  flow_only?: boolean
   name: string
   description: string
   instructions: string

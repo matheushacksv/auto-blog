@@ -19,6 +19,23 @@ def iso(dt):
 
 
 class TestAgentsCrud:
+    def test_agent_restricted_to_workflows_preserves_pending_jobs(self, staff_api, agent_factory):
+        from django.utils import timezone
+        from apps.agents.models import GenerationJob
+        from apps.agents.services import claim_next_job, enqueue_recurring_jobs
+
+        agent = agent_factory(cron_expression="0 9 * * 1")
+        pending = GenerationJob.objects.create(agent=agent, scheduled_for=timezone.now(), status="pending")
+        result = staff_api.patch(f"/agents/{agent.pk}", {"flow_only": True})
+        assert result.status_code == 200 and result.json()["flow_only"] is True
+        assert result.json()["next_run_at"] is None
+        assert staff_api.post(f"/agents/{agent.pk}/jobs", {"topic": "Tema"}).json()["code"] == "agent_flow_only"
+        assert claim_next_job() is None
+        assert enqueue_recurring_jobs() == 0
+        pending.refresh_from_db()
+        assert pending.status == "pending"
+        assert staff_api.patch(f"/agents/{agent.pk}", {"flow_only": False}).status_code == 200
+        assert claim_next_job().pk == pending.pk
     def test_create_and_get(self, staff_api, category_factory):
         cat = category_factory("Python")
         res = staff_api.post("/agents", {**PAYLOAD, "category_id": cat.pk, "cron_expression": "0 9 * * 1"})

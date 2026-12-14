@@ -104,6 +104,8 @@ No menu **Administradores**, superusuários podem listar e cadastrar contas da e
 
 Os agentes usam **Agno** e funcionam com **Claude (Anthropic)** ou **GPT (OpenAI)**. A equipe compartilha agentes, execuções e uma API key por provedor. Qualquer usuário staff pode administrar esses recursos pelo frontend.
 
+Na opção **Apenas em fluxos**, o agente não aceita novas execuções individuais. Agendamentos individuais param e execuções pendentes ficam pausadas. Ao desligar a opção, os pendentes voltam a poder rodar e o agendamento é recalculado. Uma execução individual já iniciada continua até terminar. As etapas dos fluxos mantêm o próprio comportamento de publicação.
+
 - `POST /api/credentials` com `{"provider": "anthropic" | "openai", "api_key": "..."}` cria ou substitui a chave. Ela fica criptografada (Fernet) e a API nunca a devolve, só `key_hint` (`…abcd`).
 - `GET /api/credentials` e `DELETE /api/credentials/{provider}`.
 - `GET /api/agents/providers` lista provedores e modelos sugeridos, e diz se o blog já tem chave para cada um.

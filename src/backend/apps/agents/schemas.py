@@ -81,7 +81,7 @@ class AgentOut(ModelSchema):
         model = WritingAgent
         fields = [
             "id", "name", "description", "instructions", "language", "topics", "default_tags",
-            "target_words", "provider", "model", "effort", "use_web_search", "publish_mode",
+            "target_words", "provider", "model", "effort", "use_web_search", "publish_mode", "flow_only",
             "cron_expression", "next_run_at", "is_active", "created_at", "updated_at",
         ]
 
@@ -100,6 +100,7 @@ class AgentIn(Schema):
     effort: AgentEffort = "high"
     use_web_search: bool = True
     publish_mode: PublishMode = "review"
+    flow_only: bool = False
     cron_expression: str = ""
     is_active: bool = True
 
@@ -113,7 +114,7 @@ class AgentIn(Schema):
         self.topics = _clean_topics(self.topics)
         self.default_tags = _clean_tags(self.default_tags)
         self.cron_expression = _clean_cron(self.cron_expression)
-        if self.cron_expression and not self.topics:
+        if self.cron_expression and not self.topics and not self.flow_only:
             raise PydanticCustomError(
                 "recurring_needs_topics", "recurring agents (cron_expression) need at least one topic"
             )
@@ -144,6 +145,7 @@ class AgentPatch(Schema):
     effort: AgentEffort | None = None
     use_web_search: bool | None = None
     publish_mode: PublishMode | None = None
+    flow_only: bool | None = None
     cron_expression: str | None = None
     is_active: bool | None = None
 

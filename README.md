@@ -190,6 +190,16 @@ O app `apps/search_console` lê os dados do Google Search Console com uma **serv
 - A publicação atualiza o mesmo artigo (mesmo slug e `published_at`), define `refreshed_at` e guarda a versão anterior em `context.previous_article`. **Decisão de simplificação:** se a etapa de publicação não estiver em `published`, ou se o run terminar sem publicar (limite de reescritas, aprovação por prazo), o artigo publicado não muda. O run termina com `outcome = review` e `context.pending_refresh`, e aparece em `pending_refreshes` na fila de revisão. `POST /api/workflow-runs/{id}/apply-refresh` aplica o texto novo e `POST /api/workflow-runs/{id}/discard-refresh` descarta.
 - `GET /api/search-console/overview?days=28` reúne totais (com o período anterior), top páginas e consultas, oportunidades e artigos em queda.
 
+## Qualidade editorial e embeddings
+
+A checagem de afirmações sem fonte e de uso de experiência real acontece nos **fluxos que possuem uma etapa de revisão**. Jobs individuais não passam por revisão e, portanto, não recebem essas penalidades.
+
+Os embeddings são opcionais e usam a chave OpenAI cadastrada em Chaves de API. Sem ela, a indexação é um no-op e as buscas continuam usando recência ou busca textual em português. O worker indexa artigos e cases publicados em lotes de 20, no máximo uma vez por minuto.
+
+O painel de consumo atual só registra jobs e etapas de fluxo. Para não criar uma fonte de uso incompatível, o consumo de tokens de embeddings é registrado no log do worker (`embedding usage`, com modelo e quantidade de tokens), em vez de ser somado ao painel.
+
+`GET /api/embeddings/status` (staff) informa se o recurso está ativo e quantos artigos e cases publicados estão indexados.
+
 ## API do painel admin
 
 - `GET /api/admin/summary` (staff): contagens de artigos/depoimentos/agentes/jobs, próximas execuções, jobs recentes e status das credenciais do blog (módulo `apps/dashboard`, só leitura).

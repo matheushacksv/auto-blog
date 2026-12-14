@@ -327,7 +327,7 @@ class TestExecuteJob:
         assert (article.status, article.origin, article.agent, article.author) == ("review", "ai", agent, agent.created_by)
         assert article.category == cat
         assert article.published_at is None
-        assert [t.name for t in article.tags.all()] == ["Blog", "Django", "IA"]
+        assert [t.name for t in article.tags.all()] == ["Blog", "django", "ia"]
         assert article.sources == ["https://docs.djangoproject.com/"]
         assert article.reading_time >= 1
         assert (job.input_tokens, job.output_tokens, job.model_used) == (1000, 2000, "claude-opus-5-5")
@@ -349,8 +349,29 @@ class TestExecuteJob:
         job = self.run(job_factory(), writer)
         article = job.article
         assert job.status == S.SUCCEEDED
-        assert len(article.title) == 200 and len(article.excerpt) <= 300 and len(article.meta_description) <= 160
-        assert article.tags.count() == 10
+        assert len(article.title) == 200 and len(article.excerpt) <= 300 and len(article.meta_description) <= 155
+        assert article.tags.count() == 6
+
+    def test_generated_article_is_seo_normalized_before_saving(self, job_factory):
+        writer = FakeWriter(
+            meta_description="a" * 200,
+            tags=["#Django", "django", " IA "],
+            content="# Artigo gerado\n\n## Abertura\n\nTexto.",
+        )
+        job = self.run(job_factory(), writer)
+        assert job.status == S.SUCCEEDED
+        assert job.article.meta_description == "a" * 155
+        assert job.article.content == "## Abertura\n\nTexto."
+        assert list(job.article.tags.values_list("name", flat=True)) == ["django", "ia"]
+
+    def test_job_receives_published_internal_link_candidates(self, job_factory, article_factory, fake_writer):
+        article_factory("Artigo publicado")
+        article_factory("Rascunho", published=False)
+        job = self.run(job_factory(), None)
+        assert job.status == S.SUCCEEDED
+        assert fake_writer.briefs[0].internal_links == [
+            {"title": "Artigo publicado", "url": "/artigos/artigo-publicado"}
+        ]
 
     def test_duplicate_title_gets_unique_slug(self, job_factory, agent_factory):
         agent = agent_factory()

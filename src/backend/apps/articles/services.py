@@ -98,6 +98,16 @@ _ORDERINGS = {
 }
 
 
+def internal_link_candidates(limit: int = 20) -> list[dict[str, str]]:
+    """Artigos públicos mais recentes no formato usado pelos briefs de escrita."""
+    articles = (
+        Article.objects.filter(status=Article.Status.PUBLISHED, published_at__lte=timezone.now())
+        .order_by("-published_at", "-created_at", "-pk")
+        .values("title", "slug")[:limit]
+    )
+    return [{"title": article["title"], "url": f"/artigos/{article['slug']}"} for article in articles]
+
+
 def list_articles_service(
     user,
     search: str | None = None,

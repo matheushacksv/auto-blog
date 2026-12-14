@@ -290,6 +290,7 @@ class FakeStepRunner:
     def __init__(self):
         self.requests = []
         self.scores = [90]
+        self.issues = []
         self.errors = {}
 
     def run(self, request):
@@ -307,7 +308,7 @@ class FakeStepRunner:
             case "review":
                 score = self.scores.pop(0) if len(self.scores) > 1 else self.scores[0]
                 return StepResult(
-                    {"score": score, "feedback": "Acrescente exemplos.", "issues": []}, "Artigo revisado", **metrics,
+                    {"score": score, "feedback": "Acrescente exemplos.", "issues": self.issues}, "Artigo revisado", **metrics,
                 )
             case "image":
                 return StepResult({"prompt": "Capa editorial"}, "Capa gerada", image_bytes=make_image().read())

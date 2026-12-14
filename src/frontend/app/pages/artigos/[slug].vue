@@ -18,6 +18,7 @@ if (error.value || !article.value) throw failWith(error.value?.statusCode ?? 404
 watch(error, (e) => e && showError(failWith(e.statusCode ?? 404)))
 
 const rendered = computed(() => renderArticle(article.value?.content ?? ''))
+const faq = computed(() => extractFaq(article.value?.content ?? ''))
 const lead = computed(() => (article.value ? articleLead(article.value) : ''))
 
 // "Leia também": similares por embedding; enquanto não houver, mesma
@@ -80,7 +81,10 @@ useHead({
           wordCount: wordCount(article.value?.content),
           datePublished: article.value?.published_at,
           dateModified: article.value?.updated_at,
-          author: { '@type': 'Organization', name: article.value?.author.name },
+          author: {
+            '@type': article.value?.author.name === 'Grupo Enriquecedor' ? 'Organization' : 'Person',
+            name: article.value?.author.name,
+          },
           publisher: {
             '@type': 'Organization',
             name: 'Grupo Enriquecedor',
@@ -89,6 +93,8 @@ useHead({
           mainEntityOfPage: pageUrl.value,
           articleSection: article.value?.category?.name,
           keywords: article.value?.tags.map((t) => t.name).join(', ') || undefined,
+          citation: article.value?.sources.length ? article.value.sources : undefined,
+          isAccessibleForFree: true,
         }),
     },
     {
@@ -107,6 +113,26 @@ useHead({
     },
   ],
 })
+
+useHead(() => ({
+  script: faq.value.length
+    ? [
+        {
+          key: 'ld-faq',
+          type: 'application/ld+json',
+          innerHTML: jsonLd({
+            '@context': 'https://schema.org',
+            '@type': 'FAQPage',
+            mainEntity: faq.value.map((item) => ({
+              '@type': 'Question',
+              name: item.question,
+              acceptedAnswer: { '@type': 'Answer', text: item.answer },
+            })),
+          }),
+        },
+      ]
+    : [],
+}))
 </script>
 
 <template>

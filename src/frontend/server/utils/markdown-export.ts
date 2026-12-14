@@ -23,9 +23,16 @@ export const caseUrl = (blogUrl: string, slug: string) => joinBlogUrl(blogUrl, `
 export const caseTitle = (t: Pick<Testimonial, 'title' | 'customer_name' | 'company'>) =>
   t.title || `${t.customer_name}${t.company ? ` · ${t.company}` : ''}`
 
-/** Artigo em Markdown puro para agentes: front matter + título + resumo + corpo. */
+const articleSources = (a: ArticleDetail) => (a.sources ?? []).filter((u) => /^https?:\/\//i.test(u))
+
+function sourcesMarkdown(a: ArticleDetail): string {
+  const sources = articleSources(a)
+  return sources.length ? `## Fontes\n\n${sources.map((url) => `- ${url}`).join('\n')}` : ''
+}
+
+/** Artigo em Markdown puro para agentes: front matter + título + resumo + corpo + fontes. */
 export function articleMarkdown(blogUrl: string, a: ArticleDetail): string {
-  const body = [`# ${a.title}`, oneLine(a.excerpt) && `> ${oneLine(a.excerpt)}`, a.content.trim()].filter(Boolean)
+  const body = [`# ${a.title}`, oneLine(a.excerpt) && `> ${oneLine(a.excerpt)}`, a.content.trim(), sourcesMarkdown(a)].filter(Boolean)
   return (
     frontMatter([
       ['title', a.title],
@@ -36,7 +43,7 @@ export function articleMarkdown(blogUrl: string, a: ArticleDetail): string {
       ['category', a.category?.name],
       ['tags', a.tags.map((t) => t.name)],
       // Só http(s): o agente guarda fontes cruas, e `javascript:` não é fonte.
-      ['sources', (a.sources ?? []).filter((u) => /^https?:\/\//i.test(u))],
+      ['sources', articleSources(a)],
     ]) +
     `\n${body.join('\n\n')}\n`
   )
@@ -113,7 +120,9 @@ export function buildLlmsTxt(blogUrl: string, d: LlmsData): string {
 /** /llms-full.txt: cada item começa com título + URL canônica e é separado por `---`. */
 export function buildLlmsFull(blogUrl: string, articles: ArticleDetail[], cases: TestimonialDetail[]): string {
   const blocks = [
-    ...articles.map((a) => [`# ${a.title}`, `URL: ${articleUrl(blogUrl, a.slug)}`, a.content.trim()].filter(Boolean).join('\n\n')),
+    ...articles.map((a) =>
+      [`# ${a.title}`, `URL: ${articleUrl(blogUrl, a.slug)}`, a.content.trim(), sourcesMarkdown(a)].filter(Boolean).join('\n\n'),
+    ),
     ...cases.map((t) =>
       [`# ${caseTitle(t)}`, `URL: ${caseUrl(blogUrl, t.slug)}`, oneLine(t.quote) && `> ${oneLine(t.quote)}`, t.content.trim()]
         .filter(Boolean)

@@ -10,10 +10,11 @@ from django.utils import timezone
 from apps.agents.models import WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, generated_article_author
-from apps.agents.writer import WriterError
+from apps.agents.seo import normalize_generated_article
+from apps.agents.writer import GeneratedArticle, WriterError
 from apps.articles.models import Article
 from apps.articles.schemas import ArticleIn
-from apps.articles.services import create_article_service
+from apps.articles.services import create_article_service, internal_link_candidates
 from apps.credentials.services import get_api_key
 from apps.media.services import store_media
 from apps.workflows.catalog import KINDS
@@ -129,18 +130,19 @@ def _run_step(run, step, runner):
         kind=kind, instructions=step["instructions"], config=step["config"], context=run.context,
         topic=run.topic, api_key=api_key, agent=agent,
         avoid_titles=list(recent_articles.order_by("-created_at").values_list("title", flat=True)[:AVOID_TITLES_LIMIT]),
+        internal_links=internal_link_candidates(),
     ))
 
 
 def _save_article(run, status):
     author = generated_article_author(run.created_by, run.workflow.created_by)
-    generated = run.context["article"]
+    generated = normalize_generated_article(GeneratedArticle.model_validate(run.context["article"]))
     data = ArticleIn(
-        title=generated["title"][:200], content=generated["content"],
-        excerpt=make_excerpt(generated["excerpt"], 300),
-        meta_description=make_excerpt(generated["meta_description"], 160),
+        title=generated.title[:200], content=generated.content,
+        excerpt=make_excerpt(generated.excerpt, 300),
+        meta_description=make_excerpt(generated.meta_description, 160),
         category_id=run_category_id(run),
-        tags=(run.workflow_defaults["default_tags"] + generated["tags"])[:10],
+        tags=(run.workflow_defaults["default_tags"] + generated.tags)[:10],
         status=status, origin="ai",
     )
     payload = data.model_dump()
@@ -166,7 +168,10 @@ def _advance(run, step, attempt, result):
             context["cover_image_url"] = media.url
         case StepKind.REVIEW:
             output = {**output, "approved": output["score"] >= step["config"].get("threshold", 80)}
-            context["last_review"] = {key: output[key] for key in ("score", "approved", "feedback")}
+            context["last_review"] = {
+                **{key: output[key] for key in ("score", "approved", "feedback")},
+                "issues": output.get("issues", []),
+            }
         case StepKind.PUBLISH:
             _save_article(run, step["config"].get("status", "published"))
             output = {"article_id": run.article_id, "slug": run.article.slug, "status": run.article.status}

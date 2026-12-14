@@ -51,6 +51,8 @@ beforeEach(async () => {
 })
 
 const mountArticle = () => mountSuspended(ArticlePage, { route: '/artigos/follow-up' })
+const headJsonLd = () =>
+  [...document.head.querySelectorAll('script[type="application/ld+json"]')].map((node) => JSON.parse(node.textContent!))
 
 describe('/artigos/[slug]', () => {
   it('cabeçalho: trilha, título, linha fina, autor, meta e compartilhar', async () => {
@@ -156,6 +158,7 @@ describe('/artigos/[slug]', () => {
   })
 
   it('SEO: canonical e og:url do blogUrl, BlogPosting completo, breadcrumb e alternate markdown', async () => {
+    articles['follow-up'] = detail({ sources: ['https://www.example.com/estudo', 'https://ibge.gov.br/pesquisa'] })
     await mountArticle()
     await new Promise((r) => setTimeout(r, 0))
     const head = document.head
@@ -172,6 +175,8 @@ describe('/artigos/[slug]', () => {
       url: 'http://localhost:3000/artigos/follow-up',
       inLanguage: 'pt-BR',
       publisher: { logo: { '@type': 'ImageObject', url: 'http://localhost:3000/logo-completo.webp' } },
+      citation: ['https://www.example.com/estudo', 'https://ibge.gov.br/pesquisa'],
+      isAccessibleForFree: true,
     })
     expect(post.wordCount).toBeGreaterThan(5)
     const crumbs = lds.find((l) => l['@type'] === 'BreadcrumbList')
@@ -180,6 +185,50 @@ describe('/artigos/[slug]', () => {
       ['Vendas', 'http://localhost:3000/artigos?categoria=vendas'],
       ['Follow-up que funciona', 'http://localhost:3000/artigos/follow-up'],
     ])
+  })
+
+  it.each([
+    ['Equipe', 'Person'],
+    ['Grupo Enriquecedor', 'Organization'],
+  ])('SEO: autor %s usa @type %s', async (name, type) => {
+    articles['follow-up'] = detail({ author: { id: 1, name } })
+    await mountArticle()
+    await new Promise((r) => setTimeout(r, 0))
+
+    const post = headJsonLd().find((ld) => ld['@type'] === 'BlogPosting')
+    expect(post.author).toEqual({ '@type': type, name })
+  })
+
+  it('SEO: renderiza ld-faq somente quando há perguntas respondidas', async () => {
+    await mountArticle()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(headJsonLd().find((ld) => ld['@type'] === 'FAQPage')).toBeUndefined()
+
+    clearNuxtData()
+    articles['follow-up'] = detail({
+      content: [
+        'Texto do artigo.',
+        '## Perguntas Frequentes',
+        '### Como funciona?',
+        'Resposta **curta** com [fonte](https://example.com).',
+        '### Sem resposta?',
+      ].join('\n\n'),
+    })
+    await mountArticle()
+    await new Promise((r) => setTimeout(r, 0))
+
+    const faq = headJsonLd().find((ld) => ld['@type'] === 'FAQPage')
+    expect(faq).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Como funciona?',
+          acceptedAnswer: { '@type': 'Answer', text: 'Resposta curta com fonte.' },
+        },
+      ],
+    })
   })
 
   // O erro do setup vai para o estado global do Nuxt, que é o que troca a tela pela error.vue.

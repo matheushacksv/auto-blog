@@ -12,10 +12,11 @@ from apps.agents.catalog import catalog, default_model, is_valid_model
 from apps.agents.knowledge import apply_documents, prepare_documents, retrieve
 from apps.agents.models import GenerationJob, WritingAgent
 from apps.agents.scheduling import next_run
+from apps.agents.seo import normalize_generated_article
 from apps.agents.writer import ArticleWriter, WriterError, WriterResult, WritingBrief, get_writer
 from apps.articles.models import Article, Category
 from apps.articles.schemas import ArticleIn
-from apps.articles.services import create_article_service
+from apps.articles.services import create_article_service, internal_link_candidates
 from apps.credentials.services import get_api_key, has_credential
 from core.exceptions import Conflict, InvalidData, NotFound, ServiceError
 from core.permissions import ensure_staff
@@ -294,6 +295,7 @@ def build_brief(job: GenerationJob) -> WritingBrief:
         topics=list(agent.topics),
         category=agent.category.name if agent.category else None,
         avoid_titles=avoid,
+        internal_links=internal_link_candidates(),
     )
 
 
@@ -308,7 +310,8 @@ def generated_article_author(*candidates):
 
 
 def _save_generated_article(job: GenerationJob, result: WriterResult) -> Article:
-    agent, generated = job.agent, result.article
+    agent = job.agent
+    generated = normalize_generated_article(result.article)
     publish = agent.publish_mode == WritingAgent.PublishMode.PUBLISH
     # Reaproveita o schema da API: mesmas normalizações/limites de um artigo escrito por humano.
     data = ArticleIn(

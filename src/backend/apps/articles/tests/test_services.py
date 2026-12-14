@@ -178,6 +178,24 @@ class TestVisibility:
             services.list_articles_service(reader, status="draft")
 
 
+class TestInternalLinkCandidates:
+    def test_only_live_published_articles_newest_first_with_limit_and_relative_urls(self, article_factory):
+        now = timezone.now()
+        for index in range(22):
+            article_factory(f"Post {index}", published_at=now - timedelta(minutes=index))
+        article_factory("Rascunho", published=False)
+        article_factory("Agendado", published_at=now + timedelta(days=1))
+        article_factory("Arquivado", status=Article.Status.ARCHIVED)
+
+        candidates = services.internal_link_candidates()
+        assert len(candidates) == 20
+        assert candidates[0] == {"title": "Post 0", "url": "/artigos/post-0"}
+        assert candidates[1]["title"] == "Post 1"
+        assert candidates[-1]["title"] == "Post 19"
+        assert {item["title"] for item in candidates}.isdisjoint({"Post 20", "Post 21", "Rascunho", "Agendado", "Arquivado"})
+        assert services.internal_link_candidates(limit=1) == [{"title": "Post 0", "url": "/artigos/post-0"}]
+
+
 class TestListFilters:
     def test_by_category_tag_and_search(self, article_factory, category_factory, tag_factory):
         py = category_factory("Python")

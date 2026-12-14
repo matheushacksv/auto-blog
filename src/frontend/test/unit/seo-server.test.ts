@@ -133,10 +133,11 @@ describe('markdown export', () => {
     expect(md).toContain('sources:\n  - "https://fonte.example.com/a"')
     expect(md).not.toContain('javascript:')
     expect(md).toContain('---\n\n# Meu "artigo" & cia\n\n> Resumo.\n\n## Seção')
+    expect(md.trimEnd().endsWith('## Fontes\n\n- https://fonte.example.com/a')).toBe(true)
   })
   it('artigo sem categoria, tags, fontes e resumo omite os campos', () => {
     const md = articleMarkdown(BASE, detail({ category: null, tags: [], sources: [], excerpt: '', published_at: null }))
-    expect(md).not.toMatch(/category:|tags:|sources:|published_at:|> /)
+    expect(md).not.toMatch(/category:|tags:|sources:|published_at:|> |## Fontes/)
   })
   it('case: título com fallback, citação, destaque e história', () => {
     const t: TestimonialDetail = {
@@ -172,9 +173,12 @@ describe('llms.txt', () => {
     expect(txt).toContain(`${BASE}/llms-full.txt`)
     expect(txt).toContain(`${BASE}/feed.xml`)
   })
-  it('llms-full: título + URL, separador ---', () => {
+  it('llms-full: título + URL, fontes ao final e separador ---', () => {
     const full = buildLlmsFull(BASE, [detail(), detail({ slug: 'dois', title: 'Dois' })], [])
     expect(full).toContain(`# Meu "artigo" & cia\n\nURL: ${BASE}/artigos/meu-artigo\n\n## Seção`)
-    expect(full.split('\n\n---\n\n')).toHaveLength(2)
+    const blocks = full.trimEnd().split('\n\n---\n\n')
+    expect(blocks).toHaveLength(2)
+    for (const block of blocks) expect(block.endsWith('## Fontes\n\n- https://fonte.example.com/a')).toBe(true)
+    expect(buildLlmsFull(BASE, [detail({ sources: [] })], [])).not.toContain('## Fontes')
   })
 })

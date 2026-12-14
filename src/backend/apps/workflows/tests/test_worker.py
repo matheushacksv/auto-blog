@@ -18,7 +18,7 @@ from apps.workflows.services import (
     retry_run_service,
     update_workflow_service,
 )
-from apps.workflows.worker import claim_next_step, execute_step, run_workflow_tick
+from apps.workflows.worker import _save_article, claim_next_step, execute_step, run_workflow_tick
 
 pytestmark = pytest.mark.django_db
 
@@ -54,7 +54,7 @@ def test_one_step_per_worker_iteration_and_publish(staff, complete_workflow, fak
     assert (run.input_tokens, run.output_tokens) == (40, 80)
     assert run.article.status == "published" and run.article.published_at
     assert run.article.category == complete_workflow.category
-    assert set(run.article.tags.values_list("name", flat=True)) == {"Blog", "Django", "IA"}
+    assert set(run.article.tags.values_list("name", flat=True)) == {"Blog", "django", "ia"}
     media = MediaFile.objects.get()
     assert media.content_type == "image/webp" and run.article.cover_image_url == media.url
     assert run.steps.get(kind="image").output["media_id"] == media.pk
@@ -64,12 +64,14 @@ def test_one_step_per_worker_iteration_and_publish(staff, complete_workflow, fak
 
 def test_review_loop_hits_max_visits(staff, complete_workflow, fake_step_runner):
     fake_step_runner.scores = [60, 79]
+    fake_step_runner.issues = ["Corrija o FAQ."]
     run = finish(create_run_service(staff, complete_workflow.pk))
     assert run.status == "succeeded" and run.outcome == run.article.status == "review"
     assert list(run.steps.filter(kind="rewrite").values_list("iteration", flat=True)) == [1, 2]
     assert not run.steps.filter(kind="publish").exists()
     assert "limite de tentativas atingido" in run.steps.last().summary.lower()
     assert fake_step_runner.requests[5].context["last_review"]["feedback"] == "Acrescente exemplos."
+    assert fake_step_runner.requests[5].context["last_review"]["issues"] == ["Corrija o FAQ."]
 
 
 def test_rewrite_after_rejection_can_publish(staff, complete_workflow, fake_step_runner):
@@ -105,6 +107,32 @@ def test_publish_outcomes(staff, workflow_factory, status):
 def test_end_without_article(staff, workflow_factory):
     run = finish(create_run_service(staff, workflow_factory(("research",)).pk))
     assert run.status == "succeeded" and run.outcome is None and run.article is None
+
+
+def test_workflow_receives_internal_link_candidates(staff, workflow_factory, article_factory, fake_step_runner):
+    article_factory("Artigo publicado")
+    article_factory("Rascunho", published=False)
+    run = finish(create_run_service(staff, workflow_factory(("draft",)).pk))
+    assert run.status == "succeeded"
+    assert fake_step_runner.requests[0].internal_links == [
+        {"title": "Artigo publicado", "url": "/artigos/artigo-publicado"}
+    ]
+    assert "internal_links=" not in repr(fake_step_runner.requests[0])
+
+
+def test_workflow_article_is_seo_normalized_before_saving(staff, workflow_factory):
+    run = create_run_service(staff, workflow_factory(("research",)).pk)
+    run.context["article"] = {
+        "title": "Artigo gerado",
+        "excerpt": "Resumo.",
+        "meta_description": "a" * 200,
+        "content": "# Artigo gerado\n\n## Abertura\n\nTexto.",
+        "tags": ["#Django", "django", " IA "],
+    }
+    _save_article(run, "review")
+    assert run.article.meta_description == "a" * 155
+    assert run.article.content == "## Abertura\n\nTexto."
+    assert list(run.article.tags.values_list("name", flat=True)) == ["django", "ia"]
 
 
 @pytest.mark.parametrize("kind", ["rewrite", "image", "review", "publish"])

@@ -14,6 +14,7 @@ from apps.agents.writer import (
     TransientWriterError,
     WriterError,
     WritingBrief,
+    _internal_links_block,
     _metric,
     build_research_prompt,
     build_writing_prompt,
@@ -43,6 +44,7 @@ class StepRequest:
     api_key: str = field(repr=False)
     agent: WritingAgent | None = None
     avoid_titles: list[str] = field(default_factory=list)
+    internal_links: list[dict[str, str]] = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -110,6 +112,7 @@ class AgnoStepRunner:
             language=agent.language, provider=agent.provider, model=agent.model, effort=agent.effort,
             api_key=request.api_key, topic=request.topic, use_web_search=agent.use_web_search,
             target_words=request.config.get("target_words", agent.target_words), avoid_titles=request.avoid_titles,
+            internal_links=request.internal_links,
         )
         writer = AgnoArticleWriter()
         prior_runs = []
@@ -129,18 +132,32 @@ class AgnoStepRunner:
                 schema, key, summary = GeneratedArticle, "article", "Rascunho criado"
             case StepKind.REWRITE:
                 review = context.get("last_review") or {}
-                feedback = review.get("feedback", "") if review.get("approved") is False else ""
+                rejected = review.get("approved") is False
+                feedback = review.get("feedback", "") if rejected else ""
+                issues = review.get("issues", []) if rejected else []
                 prompt = (
-                    "Reescreva o artigo conforme as instruções da etapa. Use o feedback editorial quando disponível."
-                    f"\nFeedback: {feedback}\nArtigo: {json.dumps(context['article'], ensure_ascii=False)}"
+                    "Reescreva o artigo conforme as instruções da etapa. Use o feedback editorial quando disponível. "
+                    "Mantenha ou corrija todos os requisitos de SEO/GEO, inclusive palavra-chave, abertura direta, "
+                    "subtítulos, fontes, links e o formato exato da seção ## Perguntas frequentes."
+                    f"\nFeedback: {feedback}\nProblemas a corrigir: {json.dumps(issues, ensure_ascii=False)}"
+                    f"\nArtigo: {json.dumps(context['article'], ensure_ascii=False)}"
                 )
+                if internal_links := _internal_links_block(brief):
+                    prompt += f"\n\n{internal_links}"
                 schema, key, summary = GeneratedArticle, "article", "Artigo reescrito"
             case StepKind.REVIEW:
                 prompt = (
-                    "Avalie a precisão, a clareza e a qualidade editorial do artigo. "
-                    "Dê nota inteira de 0 a 100, feedback e uma lista de problemas."
+                    "Avalie o artigo e dê nota inteira de 0 a 100 ponderando precisão e clareza em 60% e SEO/GEO em 40%. "
+                    "Em SEO/GEO, confira explicitamente: palavra-chave no título, no primeiro parágrafo e em ao menos um H2; "
+                    "título com até 60 caracteres sempre que possível e meta_description com 120–155 caracteres; "
+                    "resposta direta na abertura; subtítulos descritivos; fontes citadas no texto junto aos dados; "
+                    "links internos quando houver candidatos; e a seção ## Perguntas frequentes com 3 a 5 perguntas "
+                    "em ### e respostas autossuficientes de 2–4 frases. "
+                    "Em issues, liste objetivamente tudo que faltou para que a etapa rewrite corrija; dê também feedback."
                     f"\nArtigo: {json.dumps(context['article'], ensure_ascii=False)}"
                 )
+                if internal_links := _internal_links_block(brief):
+                    prompt += f"\n\n{internal_links}"
                 schema, key, summary = ReviewOutput, None, "Artigo revisado"
             case _:
                 raise WriterError(f"unsupported step kind: {request.kind}")

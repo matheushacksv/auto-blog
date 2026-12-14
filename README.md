@@ -30,7 +30,7 @@ Docs: http://localhost:8000/api/docs · Blog: http://localhost:3000
 
 Use `docker-compose.prod.yml` como arquivo independente no Docker Swarm. A stack `ge-blog` usa PostgreSQL 17 com pgvector e volume local no nó `OHenriquecedor`. Django, worker e banco ficam na rede privada. Somente o Nuxt entra na rede `OHenriquecedorNet` do Traefik.
 
-O GitHub Actions publica as imagens no GHCR com o SHA do commit e atualiza a stack a cada push na `main`. O workflow também pode ser executado manualmente na `main`. Após o deploy, ele verifica `https://blog.grupoenriquecedor.com.br/api/categories`.
+O GitHub Actions compila as imagens com o SHA do commit, envia o pacote por SSH e atualiza a stack a cada push na `main`. Os serviços ficam no nó `OHenriquecedor`, onde o Docker carrega as imagens. O workflow também pode ser executado manualmente na `main`. Após o deploy, ele verifica `https://blog.grupoenriquecedor.com.br/api/categories`. As tags antigas ficam no servidor para rollback. Revise o espaço em disco e remova versões antigas que já não serão usadas.
 
 O manager usa `/opt/ge-blog/deploy.env` para o domínio e o bucket. A chave `BLOG_DEPLOY_SSH_KEY` fica nos secrets do repositório, e `BLOG_DEPLOY_KNOWN_HOSTS` fixa a chave pública do servidor. No servidor, a chave de CI executa somente `/opt/ge-blog/deploy`, instalado a partir de `docker/deploy-ohenriquecedor.sh`.
 

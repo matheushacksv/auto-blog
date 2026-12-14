@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: ge-blog-production
@@ -22,20 +21,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Publicar imagens no GHCR
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Compilar imagens
         run: |
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker build --target runtime --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "ghcr.io/matheushacksv/auto-blog-api:$GITHUB_SHA" .
-          docker push "ghcr.io/matheushacksv/auto-blog-api:$GITHUB_SHA"
-          docker build --target runtime --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "ghcr.io/matheushacksv/auto-blog-web:$GITHUB_SHA" src/frontend
-          docker push "ghcr.io/matheushacksv/auto-blog-web:$GITHUB_SHA"
+          docker build --target runtime -t "ge-blog-api:$GITHUB_SHA" .
+          docker build --target runtime -t "ge-blog-web:$GITHUB_SHA" src/frontend
       - name: Atualizar a stack no OHenriquecedor
         env:
           DEPLOY_SSH_KEY: ${{ secrets.BLOG_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ vars.BLOG_DEPLOY_KNOWN_HOSTS }}
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           umask 077
@@ -43,10 +36,11 @@ jobs:
           trap 'rm -rf -- "$ssh_dir"' EXIT
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
           printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          cp docker-compose.prod.yml "$ssh_dir/docker-compose.prod.yml"
+          docker image save "ge-blog-api:$GITHUB_SHA" "ge-blog-web:$GITHUB_SHA" | gzip -1 > "$ssh_dir/images.tar.gz"
           {
-            printf '%s %s\n' "$GITHUB_ACTOR" "$GITHUB_SHA"
-            printf '%s\n' "$REGISTRY_TOKEN"
-            cat docker-compose.prod.yml
+            printf '%s\n' "$GITHUB_SHA"
+            tar -C "$ssh_dir" -cf - docker-compose.prod.yml images.tar.gz
           } | ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/key" root@blog.grupoenriquecedor.com.br
       - name: Validar blog público

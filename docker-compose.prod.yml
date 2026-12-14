@@ -74,6 +74,8 @@ services:
     logging: *logging
     deploy:
       replicas: 1
+      placement:
+        constraints: ["node.hostname == OHenriquecedor"]
       update_config:
         order: stop-first
         failure_action: pause
@@ -96,6 +98,8 @@ services:
     logging: *logging
     deploy:
       replicas: 1
+      placement:
+        constraints: ["node.hostname == OHenriquecedor"]
       update_config:
         order: stop-first
         failure_action: pause
@@ -119,6 +123,8 @@ services:
     logging: *logging
     deploy:
       replicas: 1
+      placement:
+        constraints: ["node.hostname == OHenriquecedor"]
       update_config:
         order: start-first
         failure_action: pause

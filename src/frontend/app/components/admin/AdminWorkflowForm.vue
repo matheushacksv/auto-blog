@@ -67,17 +67,33 @@ function showSettings() {
 }
 // Sem o catálogo (endpoint falhou) o editor continua utilizável com os kinds conhecidos.
 const catalog = computed<WorkflowStepKind[]>(() => {
-  if (props.stepKinds.length) return props.stepKinds
-  return KIND_ORDER.map((kind) => ({
-    kind,
-    label: KIND_META[kind].label,
-    description: KIND_META[kind].description,
-    needs_agent: kindNeedsAgent(kind),
-    needs_article: kind !== 'research' && kind !== 'draft',
-    terminal: kind === 'publish',
-    config_fields: [],
-    vars: [],
-  }))
+  if (!props.stepKinds.length) {
+    return KIND_ORDER.map((kind) => ({
+      kind,
+      label: KIND_META[kind].label,
+      description: KIND_META[kind].description,
+      needs_agent: kindNeedsAgent(kind),
+      needs_article: kind !== 'research' && kind !== 'draft',
+      terminal: kind === 'publish',
+      config_fields: [],
+      vars: [],
+    }))
+  }
+  // Catálogo antigo sem a etapa nova: o editor continua oferecendo Aprovação manual.
+  if (props.stepKinds.some((k) => k.kind === 'approval')) return props.stepKinds
+  return [
+    ...props.stepKinds,
+    {
+      kind: 'approval',
+      label: KIND_META.approval.label,
+      description: KIND_META.approval.description,
+      needs_agent: false,
+      needs_article: true,
+      terminal: false,
+      config_fields: [],
+      vars: ['approved'],
+    },
+  ]
 })
 const pickerKinds = computed(() => {
   const ordered = KIND_ORDER.map((k) => catalog.value.find((sk) => sk.kind === k)).filter((k): k is WorkflowStepKind => !!k)
@@ -442,6 +458,7 @@ dialog::backdrop { background: #102a1f66; }
 .k-rewrite { background: #f3ecff; color: #5f3d99; }
 .k-image { background: #fff0dc; color: #8a5310; }
 .k-review { background: var(--mint); color: var(--forest); }
+.k-approval { background: #e6f4f1; color: #0f6b5c; }
 .k-publish { background: #dff0ff; color: #155e8c; }
 .editor-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 38%); gap: 18px; align-items: start; }
 .map, .settings { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }

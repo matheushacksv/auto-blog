@@ -310,6 +310,39 @@ describe('editor de fluxo — criar', () => {
     expect(w.text()).toContain('Informe o nome do fluxo.')
     expect(w.text()).toContain('Adicione pelo menos uma etapa.')
   })
+
+  it('adiciona Aprovação manual sem agente, com prazo, Sem prazo e Ao expirar', async () => {
+    const w = await mountPage(NewWorkflowPage, '/admin/fluxos/novo')
+    await vi.waitFor(() => expect(w.text()).toContain('Identidade'))
+    await byLabel(w, 'Nome').setValue('Fluxo revisado')
+    await addStep(w, 'Aprovação manual')
+    await vi.waitFor(() => expect(w.find('.card[data-key="aprovacao_manual"]').exists()).toBe(true))
+
+    const card = () => w.find('.card[data-key="aprovacao_manual"]')
+    expect(card().text()).toContain('Decisão do admin')
+    expect(card().text()).toContain('Espera sem prazo e depois envia para revisão')
+
+    const editor = w.find('.editor')
+    expect(editor.findAll('label').some((l) => l.text().startsWith('Agente'))).toBe(false)
+    expect(editor.text()).toContain('Sem prazo')
+    expect((byLabel(w, 'Ao expirar').element as HTMLSelectElement).value).toBe('review')
+
+    await byLabel(w, 'Prazo (horas)').setValue('48')
+    await vi.waitFor(() => expect(card().text()).toContain('Espera até 48 h e depois envia para revisão'))
+    await byLabel(w, 'Ao expirar').setValue('approve')
+    await vi.waitFor(() => expect(card().text()).toContain('Espera até 48 h e depois segue como aprovado'))
+
+    await byLabel(w, 'Sem prazo').setValue(true)
+    await vi.waitFor(() => expect(card().text()).toContain('Espera sem prazo e depois segue como aprovado'))
+    expect((byLabel(w, 'Sem prazo').element as HTMLInputElement).checked).toBe(true)
+    await byLabel(w, 'Sem prazo').setValue(false)
+    await vi.waitFor(() => expect((byLabel(w, 'Prazo (horas)').element as HTMLInputElement).value).toBe('48'))
+
+    await w.find('.wf-form').trigger('submit')
+    await vi.waitFor(() => expect(last('POST', '/workflows')).toBeTruthy())
+    const body = last('POST', '/workflows')!.body as any
+    expect(body.steps[0]).toMatchObject({ kind: 'approval', agent_id: null, config: { timeout_hours: 48, on_timeout: 'approve' } })
+  })
 })
 
 describe('editor de fluxo — editar', () => {
@@ -651,6 +684,70 @@ describe('execução do fluxo', () => {
     await w.findAll('dialog .buttons button').at(-1)!.trigger('click')
     await vi.waitFor(() => expect(last('POST', '/workflow-runs/5/retry')).toBeTruthy())
     await vi.waitFor(() => expect(w.find('.summary [data-status="pending"]').exists()).toBe(true))
+  })
+
+  const approvalStep = () => stepFx({
+    id: 15, position: 2, key: 'aprovacao', name: 'Aprovação manual', kind: 'approval',
+    agent_id: null, agent: null, config: { timeout_hours: 48, on_timeout: 'review' }, transitions: [],
+  })
+
+  it('status waiting aparece como Aguardando aprovação e a etapa em espera oferece Revisar agora', async () => {
+    runDetail = runDetailFx({
+      status: 'waiting',
+      current_step: 'aprovacao',
+      workflow_steps: [workflowFx().steps[0]!, workflowFx().steps[1]!, approvalStep(), workflowFx().steps[3]!],
+      steps: [
+        stepRunFx(),
+        stepRunFx({ id: 102, step_key: 'rascunho', step_name: 'Rascunho', kind: 'draft' }),
+        stepRunFx({ id: 106, step_key: 'aprovacao', step_name: 'Aprovação manual', kind: 'approval', status: 'waiting', output: {} }),
+      ],
+    })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('.card[data-key="aprovacao"]').exists()).toBe(true))
+    expect(w.find('.summary [data-status="waiting"]').text()).toBe('Aguardando aprovação')
+    expect(w.find('.card[data-key="aprovacao"]').attributes('data-status')).toBe('waiting')
+    expect(w.find('.card[data-key="aprovacao"]').text()).toContain('Aguardando aprovação')
+    await vi.waitFor(() => expect(w.find('.output').text()).toContain('Aguardando aprovação do admin.'))
+    const link = w.findAll('a').find((a) => a.text().includes('Revisar agora'))
+    expect(link?.attributes('href')).toBe('/admin/revisao?run=5')
+  })
+
+  it('etapa de aprovação já decidida mostra quem decidiu, a decisão e o comentário', async () => {
+    runDetail = runDetailFx({
+      status: 'running',
+      current_step: null,
+      workflow_steps: [approvalStep()],
+      steps: [stepRunFx({
+        id: 106, step_key: 'aprovacao', step_name: 'Aprovação manual', kind: 'approval', status: 'succeeded',
+        output: { decision: 'changes', decided_by: { id: 1, name: 'Ana Souza' }, decided_at: '2026-12-11T12:05:00Z', comment: 'Ajuste o título.' },
+      })],
+    })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('.card[data-key="aprovacao"]').exists()).toBe(true))
+    await w.find('.card[data-key="aprovacao"]').trigger('click')
+    await vi.waitFor(() => expect(w.find('[data-testid="approval-decision"]').exists()).toBe(true))
+    const output = w.find('.output').text()
+    expect(output).toContain('Ajustes solicitados')
+    expect(w.find('[data-testid="approval-decided-by"]').text()).toBe('Decidido por Ana Souza')
+    expect(w.find('[data-testid="approval-comment"]').text()).toContain('Ajuste o título.')
+  })
+
+  it('decisão automática por prazo aparece sem nome de usuário', async () => {
+    runDetail = runDetailFx({
+      status: 'running',
+      current_step: null,
+      workflow_steps: [approvalStep()],
+      steps: [stepRunFx({
+        id: 106, step_key: 'aprovacao', step_name: 'Aprovação manual', kind: 'approval', status: 'succeeded',
+        output: { decision: 'timeout_approve', decided_by: null, decided_at: '2026-12-13T12:05:00Z' },
+      })],
+    })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('.card[data-key="aprovacao"]').exists()).toBe(true))
+    await w.find('.card[data-key="aprovacao"]').trigger('click')
+    await vi.waitFor(() => expect(w.find('[data-testid="approval-decision"]').exists()).toBe(true))
+    expect(w.find('[data-testid="approval-decision"]').text()).toContain('Aprovado por prazo')
+    expect(w.find('[data-testid="approval-decided-by"]').text()).toBe('Decidido automaticamente por prazo')
   })
 })
 

@@ -44,6 +44,20 @@ export const stepKindsFx = (withMaxVisits = true): WorkflowStepKind[] => [
     vars: ['score', 'approved'],
   },
   {
+    kind: 'approval',
+    label: 'Aprovação manual',
+    description: 'Pausa o fluxo até a decisão do admin.',
+    needs_agent: false,
+    needs_article: true,
+    terminal: false,
+    config_fields: [
+      { name: 'timeout_hours', type: 'int', label: 'Prazo (horas)', default: null, min: 1, max: 720 },
+      { name: 'on_timeout', type: 'enum', label: 'Ao expirar', default: 'review', options: ['approve', 'review'] },
+      ...(withMaxVisits ? [maxVisitsField] : []),
+    ],
+    vars: ['approved'],
+  },
+  {
     kind: 'publish',
     label: 'Publicação',
     description: 'Salva o artigo.',

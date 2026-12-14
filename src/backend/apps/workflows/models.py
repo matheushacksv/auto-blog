@@ -12,6 +12,7 @@ class StepKind(models.TextChoices):
     REWRITE = "rewrite", "Reescrita"
     IMAGE = "image", "Capa"
     REVIEW = "review", "Revisão"
+    APPROVAL = "approval", "Aprovação manual"
     PUBLISH = "publish", "Publicação"
 
 
@@ -95,6 +96,7 @@ class WorkflowStepRun(models.Model):
         SUCCEEDED = "succeeded", "Concluída"
         FAILED = "failed", "Falhou"
         SKIPPED = "skipped", "Pulada"
+        WAITING = "waiting", "Aguardando aprovação"
 
     run = models.ForeignKey(WorkflowRun, on_delete=models.CASCADE, related_name="steps")
     step_key = models.CharField(max_length=40)

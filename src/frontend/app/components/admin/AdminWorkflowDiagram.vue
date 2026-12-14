@@ -107,7 +107,7 @@ watch(routes, observeLayout, { flush: 'post' })
 onBeforeUnmount(() => observer?.disconnect())
 
 const agentLine = (step: DiagramStep): string => {
-  if (step.kind === 'image' || step.kind === 'publish') return agentSummary(step)
+  if (step.kind === 'image' || step.kind === 'publish' || step.kind === 'approval') return agentSummary(step)
   if (step.agent) return step.agent.name || agentSummary(step)
   const agent = step.agent_id ? props.agents.find((a) => a.id === step.agent_id) : null
   if (agent) return agent.name || agentSummary({ ...step, agent })
@@ -153,7 +153,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
           <span class="kicon" :class="`k-${step.kind}`"><AppIcon :name="kindIcon(step.kind)" :size="18" /></span>
           <span class="body">
             <strong class="name">{{ step.name || 'Etapa sem nome' }}</strong>
-            <span class="meta">{{ agentLine(step) }}<b v-if="iterations(step) > 1"> · {{ iterations(step) }} voltas</b></span>
+            <span class="meta">{{ agentLine(step) }}<template v-if="step.kind === 'approval' && summary(step)"> · {{ summary(step) }}</template><b v-if="iterations(step) > 1"> · {{ iterations(step) }} voltas</b></span>
           </span>
           <AdminStatusBadge v-if="statusOf(step)" :status="statusOf(step)" :label="STEP_STATUS_LABEL[statusOf(step)]" />
           <AppIcon v-else name="chevron-right" :size="16" />
@@ -225,6 +225,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
 .k-rewrite { background: #f3ecff; color: #5f3d99; }
 .k-image { background: #fff0dc; color: #8a5310; }
 .k-review { background: var(--mint); color: var(--forest); }
+.k-approval { background: #e6f4f1; color: #0f6b5c; }
 .k-publish { background: #dff0ff; color: #155e8c; }
 
 .body { flex: 1; min-width: 0; display: grid; line-height: 1.35; overflow-wrap: anywhere; }

@@ -32,5 +32,6 @@ const description = computed(() => {
 .k-rewrite { background: #f3ecff; color: #5f3d99; }
 .k-image { background: #fff0dc; color: #8a5310; }
 .k-review { background: var(--mint); color: var(--forest); }
+.k-approval { background: #e6f4f1; color: #0f6b5c; }
 .k-publish { background: #dff0ff; color: #155e8c; }
 </style>

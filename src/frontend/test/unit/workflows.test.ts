@@ -150,6 +150,9 @@ describe('resumos do cartão', () => {
     expect(configSummary({ key: 'i', name: 'I', kind: 'image', config: { model: 'gpt-image-1', size: '1024x1024', style: 'aquarela' } })).toBe('gpt-image-1 · 1024x1024 · estilo: aquarela')
     expect(configSummary({ key: 'r', name: 'R', kind: 'review', config: { threshold: 75 } })).toBe('Nota mínima 75')
     expect(configSummary({ key: 'p', name: 'P', kind: 'publish', config: { status: 'review' } })).toBe('Envia para revisão')
+    expect(configSummary({ key: 'a', name: 'A', kind: 'approval', config: { timeout_hours: 48, on_timeout: 'review' } })).toBe('Espera até 48 h e depois envia para revisão')
+    expect(configSummary({ key: 'a', name: 'A', kind: 'approval', config: {} })).toBe('Espera sem prazo e depois envia para revisão')
+    expect(configSummary({ key: 'a', name: 'A', kind: 'approval', config: { timeout_hours: 2, on_timeout: 'approve' } })).toBe('Espera até 2 h e depois segue como aprovado')
   })
 
   it('agente e rótulos do catálogo', () => {
@@ -157,6 +160,8 @@ describe('resumos do cartão', () => {
     expect(agentSummary({ key: 'a', name: 'A', kind: 'draft' })).toBe('Sem agente')
     expect(agentSummary({ key: 'capa', name: 'Capa', kind: 'image' })).toBe('Usa a chave da OpenAI')
     expect(agentSummary({ key: 'publicar', name: 'Publicar', kind: 'publish' })).toBe('Automático')
+    expect(agentSummary({ key: 'aprovacao', name: 'Aprovação', kind: 'approval' })).toBe('Decisão do admin')
+    expect(kindLabel('approval')).toBe('Aprovação manual')
     expect(kindLabel('image', [kind({ kind: 'image', label: 'Capa do artigo' })])).toBe('Capa do artigo')
     expect(kindLabel('image')).toBe('Capa')
   })
@@ -167,6 +172,13 @@ describe('montagem do payload', () => {
     const kinds = [kind({ kind: 'image', label: 'Capa', config_fields: [{ name: 'model', type: 'str', label: 'Modelo', default: 'gpt-image-1' }] })]
     const created = createStepForm('image', kinds, ['capa'])
     expect(created).toMatchObject({ key: 'capa_2', kind: 'image', agent_id: null, config: { model: 'gpt-image-1' } })
+  })
+
+  it('aprovação manual nasce sem agente e com prazo nulo e revisão no timeout', () => {
+    const created = createStepForm('approval', [], ['aprovacao'])
+    expect(created).toMatchObject({ kind: 'approval', agent_id: null, config: { timeout_hours: null, on_timeout: 'review' } })
+    const payload = buildWorkflowPayload(form({ steps: [step({ kind: 'approval', agent_id: 2, config: { timeout_hours: null, on_timeout: 'review' } })] }))
+    expect(payload.steps[0]).toMatchObject({ kind: 'approval', agent_id: null, config: { on_timeout: 'review' } })
   })
 
   it('trim, chaves extras de UI fora e config limpa', () => {
@@ -303,6 +315,18 @@ describe('validação local', () => {
     const errors = validateWorkflowForm(form({ cron_expression: '0 9 * * 1', topics: [] }))
     expect(errors.form.topics).toContain('tema')
   })
+
+  it('valida prazo (1–720) e Ao expirar da aprovação manual', () => {
+    const errors = validateWorkflowForm(form({
+      steps: [
+        step({ key: 'aprovacao', kind: 'approval', agent_id: null, config: { timeout_hours: 800, on_timeout: 'talvez' } }),
+        step({ key: 'aprovacao_ok', kind: 'approval', agent_id: null, config: { timeout_hours: null, on_timeout: 'approve' } }),
+      ],
+    }))
+    expect(errors.steps[0]!['config.timeout_hours']).toContain('Máximo')
+    expect(errors.steps[0]!['config.on_timeout']).toBe('Opção inválida.')
+    expect(errors.steps[1]).toBeUndefined()
+  })
 })
 
 describe('erros do backend', () => {
@@ -371,7 +395,13 @@ describe('execuções', () => {
     expect(defaultRunStepKey({ status: 'failed', current_step: null, steps: [ok, running, failed] })).toBe('revisao')
     expect(defaultRunStepKey({ status: 'running', current_step: 'rascunho', steps: [ok, running] })).toBe('rascunho')
     expect(defaultRunStepKey({ status: 'running', current_step: 'capa', steps: [ok] })).toBe('capa')
+    expect(defaultRunStepKey({ status: 'waiting', current_step: 'aprovacao', steps: [ok, run({ step_key: 'aprovacao', kind: 'approval', status: 'waiting' })] })).toBe('aprovacao')
     expect(defaultRunStepKey({ status: 'succeeded', current_step: null, steps: [ok] })).toBeNull()
+  })
+
+  it('status waiting no diagrama', () => {
+    expect(diagramStepStatus('a', [run({ step_key: 'a', kind: 'approval', status: 'waiting' })], { runStatus: 'waiting', currentStep: 'a' })).toBe('waiting')
+    expect(diagramStepStatus('a', undefined, { runStatus: 'waiting', currentStep: 'a' })).toBe('waiting')
   })
 })
 

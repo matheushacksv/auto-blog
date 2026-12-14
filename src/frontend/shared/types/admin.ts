@@ -23,7 +23,7 @@ export interface AdminPage<T> {
   count: number
 }
 
-export type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type JobStatus = 'pending' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'cancelled'
 
 /** Quem criou o registro (informativo: agentes, chaves e execuções são compartilhados). */
 export interface CreatedBy {

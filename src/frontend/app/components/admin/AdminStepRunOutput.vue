@@ -5,11 +5,13 @@
  * publicação. Usado no painel da tela de execução.
  */
 import type { WorkflowStepRun } from '~~/shared/types/workflows'
-import { describeWorkflowError, STEP_STATUS_LABEL } from '~/utils/workflows'
+import { formatDateTime } from '~/utils/admin'
+import { actorLabel, decisionLabel, describeWorkflowError, STEP_STATUS_LABEL } from '~/utils/workflows'
 
-const props = defineProps<{ run: WorkflowStepRun }>()
+const props = withDefaults(defineProps<{ run: WorkflowStepRun; runId?: number | null }>(), { runId: null })
 
 const errorInfo = computed(() => describeWorkflowError(props.run.error, null, { kind: props.run.kind }))
+const approvalActor = computed(() => actorLabel(props.run.output?.decided_by))
 const output = computed(() => props.run.output ?? {})
 const article = computed(() => output.value.article ?? null)
 const articleHtml = computed(() => (article.value?.content ? renderArticle(article.value.content).html : ''))
@@ -87,6 +89,25 @@ const tokens = computed(() => (props.run.input_tokens || props.run.output_tokens
       </template>
     </template>
 
+    <template v-else-if="run.kind === 'approval'">
+      <h4>Aprovação manual</h4>
+      <template v-if="output.decision">
+        <p class="approval-decision" data-testid="approval-decision">
+          <strong>{{ decisionLabel(String(output.decision)) }}</strong>
+          <span v-if="output.decided_at" class="meta"> · {{ formatDateTime(output.decided_at) }}</span>
+        </p>
+        <p class="meta" data-testid="approval-decided-by">
+          {{ approvalActor ? `Decidido por ${approvalActor}` : 'Decidido automaticamente por prazo' }}
+        </p>
+        <p v-if="output.comment" class="feedback" data-testid="approval-comment"><strong>Comentário:</strong> {{ output.comment }}</p>
+      </template>
+      <template v-else-if="run.status === 'waiting'">
+        <p class="meta">Aguardando aprovação do admin.</p>
+        <NuxtLink :to="runId ? `/admin/revisao?run=${runId}` : '/admin/revisao'" class="review-link">Revisar agora</NuxtLink>
+      </template>
+      <p v-else class="muted">Sem decisão registrada.</p>
+    </template>
+
     <template v-else-if="run.kind === 'publish'">
       <h4>Publicação</h4>
       <p v-if="output.status" class="publish">
@@ -126,6 +147,10 @@ h4 { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--ink); }
 .verdict.ok { background: var(--mint); color: var(--forest); }
 .verdict.bad { background: var(--a-danger-bg); color: var(--a-danger); }
 .feedback { margin: 0; font-size: 13.5px; white-space: pre-wrap; }
+.approval-decision { margin: 0; font-size: 14px; }
+.approval-decision strong { color: var(--ink); }
+.review-link { justify-self: start; display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border-radius: 8px; background: var(--forest); color: #fff; font-size: 13px; font-weight: 650; text-decoration: none; }
+.review-link:hover { background: #1c4a2a; }
 .issues-title { margin: 4px 0 0; font-size: 12.5px; font-weight: 700; }
 .issues { margin: 0; padding-left: 18px; font-size: 13px; }
 .publish { margin: 0; font-size: 13.5px; }

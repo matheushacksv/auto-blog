@@ -2,7 +2,7 @@
 /** Painel de saída de uma etapa da execução (usado na lateral e inline no mobile). */
 import type { WorkflowStepRun } from '~~/shared/types/workflows'
 
-defineProps<{ step: { key: string; name: string }; runs: WorkflowStepRun[] }>()
+defineProps<{ step: { key: string; name: string }; runs: WorkflowStepRun[]; runId?: number | null }>()
 const emit = defineEmits<{ close: [] }>()
 </script>
 
@@ -19,7 +19,7 @@ const emit = defineEmits<{ close: [] }>()
     </header>
     <p v-if="!runs.length" class="muted">Esta etapa ainda não rodou.</p>
     <div v-else class="versions">
-      <AdminStepRunOutput v-for="stepRun in runs" :key="stepRun.id" :run="stepRun" />
+      <AdminStepRunOutput v-for="stepRun in runs" :key="stepRun.id" :run="stepRun" :run-id="runId ?? null" />
     </div>
   </section>
 </template>

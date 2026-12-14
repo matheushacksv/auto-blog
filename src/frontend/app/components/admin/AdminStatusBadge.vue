@@ -14,6 +14,7 @@ const MAP: Record<string, { label: string; tone: Tone }> = {
   scheduled: { label: 'Agendado', tone: 'info' },
   pending: { label: 'Na fila', tone: 'neutral' },
   running: { label: 'Em execução', tone: 'info' },
+  waiting: { label: 'Aguardando aprovação', tone: 'warn' },
   succeeded: { label: 'Concluído', tone: 'good' },
   failed: { label: 'Falhou', tone: 'bad' },
   cancelled: { label: 'Cancelado', tone: 'neutral' },

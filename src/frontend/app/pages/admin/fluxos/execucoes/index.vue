@@ -32,6 +32,7 @@ const onWorkflow = (v: string | number | null) => setQuery({ workflow_id: v === 
 const STATUS_OPTIONS: { value: WorkflowRunStatus; label: string }[] = [
   { value: 'pending', label: 'Na fila' },
   { value: 'running', label: 'Em execução' },
+  { value: 'waiting', label: 'Aguardando aprovação' },
   { value: 'succeeded', label: 'Concluídas' },
   { value: 'failed', label: 'Falharam' },
   { value: 'cancelled', label: 'Canceladas' },

@@ -53,7 +53,7 @@ describe('menu', () => {
     expect(isNavActive(item('/admin/artigos'), '/admin/artigos-x')).toBe(false)
   })
   it('mantém a ordem do menu e restringe Administradores a superusuários', () => {
-    expect(ADMIN_NAV.map((i) => i.label)).toEqual(['Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API', 'Administradores'])
+    expect(ADMIN_NAV.map((i) => i.label)).toEqual(['Para revisar', 'Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API', 'Administradores'])
     expect(ADMIN_NAV.find((item) => item.to === '/admin/administradores')?.superuserOnly).toBe(true)
   })
 })
@@ -122,5 +122,11 @@ describe('parseApiError', () => {
   it('validadores sem código (ValueError) ainda são traduzidos', () => {
     const r = parseApiError(422, { detail: [{ type: 'value_error', loc: ['body', 'payload', 'scheduled_for'], msg: 'Value error, scheduled_for cannot be in the past' }] })
     expect(r.fields.scheduled_for).toBe('A data de execução não pode estar no passado.')
+  })
+  it('erros da aprovação manual têm mensagem própria', () => {
+    expect(parseApiError(409, { detail: 'run is not waiting', code: 'run_not_waiting' }).message).toBe('Esta execução não está mais aguardando aprovação.')
+    const r = parseApiError(422, { detail: 'comment required', code: 'comment_required', field: 'comment' })
+    expect(r.message).toBe('Escreva um comentário para pedir ajustes.')
+    expect(r.fields).toEqual({ comment: 'Escreva um comentário para pedir ajustes.' })
   })
 })

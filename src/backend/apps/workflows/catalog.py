@@ -29,6 +29,14 @@ KINDS = {
         [field("threshold", "int", "Nota mínima", 80, min=0, max=100)],
         ["score", "approved"],
     ),
+    StepKind.APPROVAL: (
+        "Espera aprovação humana antes de seguir.", False, True,
+        [
+            field("timeout_hours", "int", "Prazo de espera (horas)", None, min=1, max=720, nullable=True),
+            field("on_timeout", "enum", "Ao expirar", "review", options=["approve", "review"]),
+        ],
+        ["score", "approved"],
+    ),
     StepKind.PUBLISH: (
         "Salva o artigo com o status escolhido.", False, True,
         [field("status", "enum", "Status", "published", options=["published", "review", "draft"])],
@@ -37,12 +45,16 @@ KINDS = {
 }
 
 
+def _public_field(item):
+    return {key: value for key, value in item.items() if key != "nullable"}
+
+
 def step_kinds():
     return [
         {
             "kind": kind, "label": kind.label, "description": description,
             "needs_agent": agent, "needs_article": article, "terminal": kind == StepKind.PUBLISH,
-            "config_fields": [*fields, MAX_VISITS], "vars": ["iteration", *variables],
+            "config_fields": [*(_public_field(item) for item in fields), MAX_VISITS], "vars": ["iteration", *variables],
         }
         for kind, (description, agent, article, fields, variables) in KINDS.items()
     ]
@@ -70,6 +82,26 @@ def templates():
             {"when": None, "goto": fallback},
         ])
 
+    review_human = step(
+        "revisao", "review", "Revisar IA", config={"threshold": 80},
+        transitions=[
+            {"when": {"var": "score", "op": ">=", "value": 80}, "goto": "aprovacao"},
+            {"when": None, "goto": "reescrita"},
+        ],
+    )
+    rewrite = step(
+        "reescrita", "rewrite", "Reescrever", instructions="Corrija o artigo conforme o feedback.",
+        transitions=[{"when": None, "goto": "revisao"}],
+    )
+    approval = step(
+        "aprovacao", "approval", "Aprovação manual",
+        config={"timeout_hours": 48, "on_timeout": "review"},
+        transitions=[
+            {"when": {"var": "approved", "op": "==", "value": True}, "goto": "publicar"},
+            {"when": {"var": "approved", "op": "==", "value": False}, "goto": "reescrita"},
+        ],
+    )
+
     return [
         template("fluxo-completo", "Fluxo completo", "Pesquisa, escrita, capa e revisão com reescrita.", [
             research, draft,
@@ -80,4 +112,9 @@ def templates():
         template("rascunho-revisado", "Rascunho revisado", "Pesquisa, escrita e revisão.", [
             research, draft, review("end"), publish,
         ]),
+        template(
+            "revisado-por-humano", "Revisado por humano",
+            "Pesquisa, escrita, revisão com reescrita, aprovação manual e publicação.",
+            [research, draft, review_human, rewrite, approval, publish],
+        ),
     ]

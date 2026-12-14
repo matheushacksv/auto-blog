@@ -7,6 +7,7 @@
 import type { Agent } from '~~/shared/types/agents'
 import type { WorkflowOperator, WorkflowTransition, WorkflowVariable } from '~~/shared/types/workflows'
 import {
+  approvalOnTimeout, approvalTimeoutHours, APPROVAL_ON_TIMEOUT_OPTIONS,
   CONDITION_OPS, CONDITION_VARS, isBoolVar, kindLabel, kindNeedsAgent, OP_LABEL, stepKeyFromName,
   uniqueStepKey, VAR_LABEL, type WorkflowFormStep,
 } from '~/utils/workflows'
@@ -23,6 +24,14 @@ const emit = defineEmits<{ 'update:step': [step: WorkflowFormStep]; close: [] }>
 
 
 const meta = computed(() => props.kinds.find((k) => k.kind === props.step.kind) ?? null)
+const isApproval = computed(() => props.step.kind === 'approval')
+// Aprovação manual tem campos próprios (prazo com opção "sem prazo" e "Ao expirar").
+const configFields = computed(() => (meta.value?.config_fields ?? []).filter((f) =>
+  !(isApproval.value && ['timeout_hours', 'on_timeout', 'max_visits'].includes(f.name)),
+))
+const timeoutId = useId()
+const timeoutHours = computed(() => approvalTimeoutHours(props.step.config))
+const noDeadline = computed(() => timeoutHours.value === null)
 // O catálogo do backend já traz max_visits em todo kind; só mostramos o campo
 // próprio como fallback quando ele não vier.
 const hasMaxVisitsField = computed(() => !!meta.value?.config_fields.some((f) => f.name === 'max_visits'))
@@ -52,6 +61,13 @@ function onKey(key: string) {
 }
 function setConfig(name: string, value: unknown) {
   patch({ config: { ...props.step.config, [name]: value } })
+}
+function setTimeoutField(value: string | number | null) {
+  if (value === null || value === '') setConfig('timeout_hours', null)
+  else setConfig('timeout_hours', typeof value === 'number' ? value : Number(value))
+}
+function setNoDeadline(checked: boolean) {
+  setConfig('timeout_hours', checked ? null : (timeoutHours.value ?? 48))
 }
 
 function setTransitions(list: WorkflowTransition[]) {
@@ -126,6 +142,7 @@ const boolValue = (index: number) => (props.step.transitions[index]?.when?.value
       </AdminField>
 
       <AdminField
+        v-if="!isApproval"
         label="Agente"
         :hint="kindNeedsAgent(step.kind, kinds) ? 'Obrigatório nesta etapa.' : 'Opcional nesta etapa: ela não usa o texto de um agente.'"
         :error="error('agent_id')"
@@ -142,11 +159,38 @@ const boolValue = (index: number) => (props.step.transitions[index]?.when?.value
         <AdminTextarea :model-value="step.instructions" :rows="4" placeholder="Ex.: deixe o texto mais apelativo, sem exagerar." @update:model-value="patch({ instructions: $event })" />
       </AdminField>
 
-      <div v-if="meta" class="config">
+      <div v-if="meta || isApproval" class="config">
         <p class="section-title">Configuração</p>
         <div class="grid">
+          <template v-if="isApproval">
+            <AdminField
+              label="Prazo (horas)"
+              hint="Vazio ou Sem prazo: espera indefinidamente. Entre 1 e 720 horas."
+              :error="error('config.timeout_hours')"
+            >
+              <div class="timeout-field">
+                <AdminInput
+                  :model-value="timeoutHours"
+                  type="number"
+                  :placeholder="noDeadline ? 'Sem prazo' : 'Ex.: 48'"
+                  @update:model-value="setTimeoutField"
+                />
+                <label class="check" :for="timeoutId">
+                  <input :id="timeoutId" type="checkbox" :checked="noDeadline" @change="setNoDeadline(($event.target as HTMLInputElement).checked)">
+                  Sem prazo
+                </label>
+              </div>
+            </AdminField>
+            <AdminField label="Ao expirar" :error="error('config.on_timeout')">
+              <AdminSelect
+                :model-value="approvalOnTimeout(step.config)"
+                :options="APPROVAL_ON_TIMEOUT_OPTIONS"
+                @update:model-value="setConfig('on_timeout', $event ?? 'review')"
+              />
+            </AdminField>
+          </template>
           <AdminField
-            v-for="field in meta.config_fields"
+            v-for="field in configFields"
             :key="field.name"
             :label="field.name === 'max_visits' ? 'Limite de voltas' : field.label"
             :hint="field.name === 'max_visits' ? MAX_VISITS_HINT : undefined"
@@ -170,7 +214,7 @@ const boolValue = (index: number) => (props.step.transitions[index]?.when?.value
               @update:model-value="setConfig(field.name, $event)"
             />
           </AdminField>
-          <AdminField v-if="!hasMaxVisitsField" label="Limite de voltas" :hint="MAX_VISITS_HINT" :error="error('config.max_visits')">
+          <AdminField v-if="!isApproval && !hasMaxVisitsField" label="Limite de voltas" :hint="MAX_VISITS_HINT" :error="error('config.max_visits')">
             <AdminInput
               :model-value="Number(step.config.max_visits ?? 3)"
               type="number"
@@ -246,6 +290,9 @@ details[open] summary { margin-bottom: 10px; }
 .section-title { font-size: 13px; font-weight: 700; color: var(--ink); }
 .config { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.timeout-field { display: grid; gap: 8px; min-width: 0; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--forest); }
 .conditions { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .cond-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .cond-actions { display: flex; gap: 6px; flex-wrap: wrap; }

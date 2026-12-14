@@ -87,6 +87,7 @@ class GenerationJob(models.Model):
         SUCCEEDED = "succeeded", "Concluído"
         FAILED = "failed", "Falhou"
         CANCELLED = "cancelled", "Cancelado"
+        WAITING = "waiting", "Aguardando aprovação"
 
     class Trigger(models.TextChoices):
         MANUAL = "manual", "Manual"
@@ -124,3 +125,10 @@ class GenerationJob(models.Model):
 
     def __str__(self):
         return f"{self.agent} @ {self.scheduled_for:%Y-%m-%d %H:%M} ({self.status})"
+
+
+class MaintenanceRun(models.Model):
+    """Última execução de uma tarefa periódica do worker (ex.: limpeza de tokens)."""
+
+    name = models.CharField(max_length=50, unique=True)
+    last_run_at = models.DateTimeField()

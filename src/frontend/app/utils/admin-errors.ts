@@ -67,6 +67,8 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   workflow_inactive: 'O fluxo está inativo. Ative-o para executar.',
   run_not_cancellable: 'Só execuções na fila podem ser canceladas.',
   run_not_retryable: 'Só execuções que falharam ou foram canceladas podem ser repetidas.',
+  run_not_waiting: 'Esta execução não está mais aguardando aprovação.',
+  comment_required: 'Escreva um comentário para pedir ajustes.',
   file_too_large: 'Arquivo grande demais.',
   invalid_image: 'O arquivo não é uma imagem válida (JPEG, PNG, WEBP ou GIF).',
   image_too_large: 'As dimensões da imagem são grandes demais.',

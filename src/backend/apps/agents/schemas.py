@@ -17,7 +17,7 @@ MAX_TOPICS = 30
 ProviderName = Literal["anthropic", "openai"]
 AgentEffort = Literal["low", "medium", "high", "xhigh"]
 PublishMode = Literal["review", "publish"]
-JobStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
+JobStatus = Literal["pending", "running", "waiting", "succeeded", "failed", "cancelled"]
 
 
 def _clean_topics(topics: list[str] | None) -> list[str] | None:

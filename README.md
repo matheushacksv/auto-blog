@@ -92,6 +92,50 @@ Abra `/admin/login` e confirme que uma mídia de teste fica acessível por HTTPS
 
 No menu **Administradores**, superusuários podem listar e cadastrar contas da equipe, desativar ou reativar outros administradores e promover contas ativas a superusuário. O cadastro exige um e-mail novo. A desativação e a promoção encerram as sessões anteriores da conta. Um superusuário não pode desativar a própria conta pelo painel.
 
+### Backup do banco
+
+O serviço `db-backup` da stack roda `pg_dump -Fc` todos os dias às 03:30 em `America/Sao_Paulo`, valida o arquivo com `pg_restore --list` e só então renomeia de `.dump.partial` para `.dump`. Ao iniciar, ele também faz um backup se não houver nenhum das últimas 24 h; em caso de falha registra `BACKUP FAILED` no log e tenta de novo em 1 h. Os dumps ficam no volume nomeado `ge-blog_pgbackups`, montado em `/backups` no nó `OHenriquecedor`, e são apagados automaticamente após 14 dias (`docker service logs --tail 50 ge-blog_db-backup` mostra o tamanho e o resultado de cada execução).
+
+Liste os dumps já gravados:
+
+```bash
+docker run --rm -v ge-blog_pgbackups:/b alpine ls -lh /b
+```
+
+Para restaurar um dump (escolha o arquivo `blog-AAAAMMDD-HHMM.dump`):
+
+1. Pare a API, o worker e o backup para evitar escrita durante a restauração:
+
+```bash
+docker service scale ge-blog_api=0 ge-blog_worker=0 ge-blog_db-backup=0
+```
+
+2. Copie o dump do volume para o container do banco e confira o conteúdo:
+
+```bash
+docker run --rm -v ge-blog_pgbackups:/b -v /tmp:/out alpine cp /b/blog-AAAAMMDD-HHMM.dump /out/
+db_container=$(docker ps -q --filter label=com.docker.swarm.service.name=ge-blog_db)
+docker cp /tmp/blog-AAAAMMDD-HHMM.dump "$db_container":/tmp/restore.dump
+docker exec "$db_container" pg_restore --list /tmp/restore.dump | head
+```
+
+3. Restaure com `pg_restore --clean --if-exists` usando a senha do secret:
+
+```bash
+docker exec "$db_container" sh -c 'PGPASSWORD="$(cat /run/secrets/postgres_password)" pg_restore --clean --if-exists -h 127.0.0.1 -U blog -d blog /tmp/restore.dump'
+docker exec "$db_container" rm /tmp/restore.dump
+rm /tmp/blog-AAAAMMDD-HHMM.dump
+```
+
+4. Suba os serviços de volta e verifique a API:
+
+```bash
+docker service scale ge-blog_api=1 ge-blog_worker=1 ge-blog_db-backup=1
+docker service logs --tail 50 ge-blog_api
+```
+
+O backup é local ao servidor `OHenriquecedor`: se o nó ou o disco falhar, os dumps se perdem junto com o banco. Enviar uma cópia para fora do servidor (outro host ou storage de objetos) é a próxima melhoria; o volume do MinIO/R2 também precisa da própria política de backup.
+
 ## Mídia (uploads)
 
 `POST /api/media` (staff, multipart `file`) valida a imagem pelo conteúdo (JPEG/PNG/WEBP/GIF; SVG é recusado), aplica a rotação do EXIF, remove metadados, reduz para `MEDIA_MAX_WIDTH` (2400 px) e salva como WebP em `uploads/AAAA/MM/<uuid>.webp`. Devolve a URL pública para colocar em `cover_image_url`/`photo_url` (GIF animado vira WebP estático, primeiro quadro). `GET /api/media` lista e `DELETE /api/media/{id}` remove (banco + storage). No admin, `MediaFile` e os campos "Enviar capa/foto" de Artigo e Depoimento usam o mesmo service.

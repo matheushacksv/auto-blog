@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from apps.agents.catalog import catalog, default_model, is_valid_model
 from apps.agents.knowledge import apply_documents, prepare_documents, retrieve
-from apps.agents.models import GenerationJob, WritingAgent
+from apps.agents.models import GenerationJob, MaintenanceRun, WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop
@@ -384,8 +384,32 @@ def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> Gene
     return job
 
 
+MAINTENANCE_NAME = "flushexpiredtokens"
+MAINTENANCE_INTERVAL = timedelta(days=1)
+
+
+@transaction.atomic
+def run_daily_maintenance(now: datetime | None = None) -> int:
+    """Equivalente ao flushexpiredtokens, executado no máximo uma vez por dia."""
+    from ninja_jwt.token_blacklist.models import OutstandingToken
+
+    now = now or timezone.now()
+    state = MaintenanceRun.objects.select_for_update().filter(name=MAINTENANCE_NAME).first()
+    if state is not None and now - state.last_run_at < MAINTENANCE_INTERVAL:
+        return 0
+    deleted, _ = OutstandingToken.objects.filter(expires_at__lte=now).delete()
+    if state is None:
+        MaintenanceRun.objects.create(name=MAINTENANCE_NAME, last_run_at=now)
+    else:
+        state.last_run_at = now
+        state.save(update_fields=["last_run_at"])
+    return deleted
+
+
 def run_worker_tick(writer: ArticleWriter | None = None, now: datetime | None = None) -> int:
-    """Uma passada do worker: recupera presos, enfileira recorrentes e executa tudo que venceu."""
+    """Uma passada do worker: manutenção diária, recupera presos, enfileira recorrentes e executa vencidos."""
+    now = now or timezone.now()
+    run_daily_maintenance(now)
     recover_stale_jobs(now)
     enqueue_recurring_jobs(now)
     processed = 0

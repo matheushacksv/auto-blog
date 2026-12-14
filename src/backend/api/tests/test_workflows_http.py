@@ -16,14 +16,25 @@ def test_catalog_and_templates(staff_api):
     response = staff_api.get("/workflows/step-kinds")
     assert response.status_code == 200
     kinds = {item["kind"]: item for item in response.json()}
-    assert list(kinds) == ["research", "draft", "rewrite", "image", "review", "publish"]
+    assert list(kinds) == ["research", "draft", "rewrite", "image", "review", "approval", "publish"]
     assert kinds["publish"]["terminal"] and not kinds["image"]["needs_agent"]
+    assert kinds["approval"]["label"] == "Aprovação manual"
+    assert not kinds["approval"]["needs_agent"] and kinds["approval"]["needs_article"]
+    approval_fields = {field["name"]: field for field in kinds["approval"]["config_fields"]}
+    assert approval_fields["timeout_hours"]["default"] is None
+    assert (approval_fields["timeout_hours"]["min"], approval_fields["timeout_hours"]["max"]) == (1, 720)
+    assert approval_fields["on_timeout"]["default"] == "review"
+    assert approval_fields["on_timeout"]["options"] == ["approve", "review"]
     assert kinds["review"]["config_fields"][0]["default"] == 80
     assert kinds["draft"]["config_fields"][0]["default"] is None
-    complete, simple = staff_api.get("/workflows/templates").json()
-    assert (complete["name"], simple["name"]) == ("Fluxo completo", "Rascunho revisado")
+    complete, simple, human = staff_api.get("/workflows/templates").json()
+    assert (complete["name"], simple["name"], human["name"]) == (
+        "Fluxo completo", "Rascunho revisado", "Revisado por humano",
+    )
     steps = complete["workflow"]["steps"]
-    assert [item["kind"] for item in steps] == list(kinds)
+    assert [item["kind"] for item in steps] == [
+        "research", "draft", "rewrite", "image", "review", "publish",
+    ]
     assert steps[2]["config"]["max_visits"] == 2
     assert steps[4]["transitions"] == [
         {"when": {"var": "score", "op": ">=", "value": 80}, "goto": "publicar"},
@@ -31,6 +42,18 @@ def test_catalog_and_templates(staff_api):
     ]
     assert simple["workflow"]["steps"][2]["transitions"][1]["goto"] == "end"
     assert all(item["agent_id"] is None for item in steps)
+
+    human_steps = human["workflow"]["steps"]
+    assert [item["kind"] for item in human_steps] == [
+        "research", "draft", "review", "rewrite", "approval", "publish",
+    ]
+    approval = next(item for item in human_steps if item["kind"] == "approval")
+    assert approval["agent_id"] is None
+    assert approval["config"] == {"timeout_hours": 48, "on_timeout": "review"}
+    assert approval["transitions"] == [
+        {"when": {"var": "approved", "op": "==", "value": True}, "goto": "publicar"},
+        {"when": {"var": "approved", "op": "==", "value": False}, "goto": "reescrita"},
+    ]
 
 
 def test_shared_workflow_crud_and_snapshot(staff, staff_api, api_as, user_factory, agent_factory):
@@ -93,6 +116,11 @@ def test_deleted_agent_is_a_workflow_problem(staff_api, workflow_factory):
     ([step("image", config={"size": "256x256"})], "invalid_step_config", "steps.0.config"),
     ([step("image", config={"max_visits": True})], "invalid_step_config", "steps.0.config"),
     ([step("image", config=[])], "invalid_step_config", "steps.0.config"),
+    ([step("approval", config={"timeout_hours": 0})], "invalid_step_config", "steps.0.config"),
+    ([step("approval", config={"timeout_hours": 721})], "invalid_step_config", "steps.0.config"),
+    ([step("approval", config={"timeout_hours": True})], "invalid_step_config", "steps.0.config"),
+    ([step("approval", config={"timeout_hours": "48"})], "invalid_step_config", "steps.0.config"),
+    ([step("approval", config={"on_timeout": "publish"})], "invalid_step_config", "steps.0.config"),
     ([step("image", transitions=[{"when": None, "goto": "absent"}])],
      "transition_target_invalid", "steps.0.transitions"),
     ([step("image", transitions=[{"when": {"var": "score", "op": ">=", "value": True}, "goto": "end"}])],
@@ -102,6 +130,22 @@ def test_step_validation(staff_api, steps, code, field):
     res = staff_api.post("/workflows", {"name": "Fluxo", "steps": steps})
     assert res.status_code == 422
     assert (res.json()["code"], res.json()["field"]) == (code, field)
+
+
+def test_approval_step_rejects_agent(staff_api, agent_factory):
+    agent = agent_factory()
+    res = staff_api.post("/workflows", {"name": "Fluxo", "steps": [step("approval", agent_id=agent.pk)]})
+    assert res.status_code == 422
+    assert (res.json()["code"], res.json()["field"]) == ("step_agent_not_allowed", "steps.0.agent_id")
+
+
+@pytest.mark.parametrize("config", [
+    {}, {"timeout_hours": None}, {"timeout_hours": 1, "on_timeout": "approve"},
+    {"timeout_hours": 720, "on_timeout": "review"},
+])
+def test_approval_step_accepts_valid_config(staff_api, config):
+    res = staff_api.post("/workflows", {"name": "Fluxo", "steps": [step("approval", config=config)]})
+    assert res.status_code == 201, res.content
 
 
 @pytest.mark.parametrize(("data", "code"), [
@@ -149,6 +193,8 @@ def test_run_schedule_cancel_retry_and_conflicts(staff_api, workflow_factory):
     ("delete", "/workflows/1", None), ("post", "/workflows/1/runs", {}),
     ("get", "/workflow-runs", None), ("get", "/workflow-runs/1", None),
     ("post", "/workflow-runs/1/cancel", {}), ("post", "/workflow-runs/1/retry", {}),
+    ("post", "/workflows/runs/1/approval", {"action": "approve"}),
+    ("get", "/review-queue", None), ("get", "/review-queue/count", None),
 ])
 def test_all_routes_are_staff_only(api, reader_api, method, path, data):
     args = (path,) if data is None else (path, data)

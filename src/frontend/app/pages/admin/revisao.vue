@@ -1,0 +1,430 @@
+<script setup lang="ts">
+import type { ReviewArticle, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
+import type {
+  ApprovalAction, ApprovalArticleInput, ApprovalInput, WorkflowArticleOutput, WorkflowRunDetail,
+} from '~~/shared/types/workflows'
+import { formatDateTime } from '~/utils/admin'
+import { formatDeadline, formatWaitingSince, originLabel } from '~/utils/review-queue'
+
+definePageMeta({ layout: 'admin' })
+useHead({ title: 'Para revisar' })
+
+const api = useAdminApi()
+const toast = useToast()
+const route = useRoute()
+const { refresh: refreshCount, set: setCounts } = useReviewQueueCount()
+
+const { data, status, error, refresh } = await useAsyncData<ReviewQueue | null>(
+  'admin-review-queue',
+  () => api.get<ReviewQueue>('/review-queue'),
+  { server: false, default: () => null },
+)
+
+const waiting = computed(() => data.value?.waiting_runs ?? [])
+const articles = computed(() => data.value?.review_articles ?? [])
+const isEmpty = computed(() => !!data.value && !waiting.value.length && !articles.value.length)
+
+watch(data, (queue) => {
+  if (queue?.counts) setCounts(queue.counts)
+}, { immediate: true })
+
+async function reloadQueue() {
+  await refresh()
+  if (data.value?.counts) setCounts(data.value.counts)
+  else await refreshCount()
+}
+
+// ---------- Painel de aprovação (run aguardando) ----------
+
+const reviewingId = ref<number | null>(null)
+const reviewingRun = computed<ReviewWaitingRun | null>(() => waiting.value.find((r) => r.run_id === reviewingId.value) ?? null)
+const reviewPanel = ref<HTMLElement | null>(null)
+const loadingArticle = ref(false)
+const form = reactive<ApprovalArticleInput>({
+  title: '',
+  excerpt: '',
+  meta_description: '',
+  content: '',
+  tags: [],
+})
+const { errors, clear, apply: applyError } = useFormErrors(['title', 'excerpt', 'meta_description', 'content', 'tags'])
+const comment = ref('')
+const commentError = ref('')
+const acting = ref<ApprovalAction | null>(null)
+const askReject = ref(false)
+
+function fillForm(run: ReviewWaitingRun, full?: WorkflowArticleOutput | null) {
+  const inline = run.article
+  const src = full ?? {}
+  form.title = src.title ?? inline.title ?? ''
+  form.excerpt = src.excerpt ?? inline.excerpt ?? ''
+  form.meta_description = src.meta_description ?? inline.meta_description ?? ''
+  form.content = src.content ?? inline.content ?? ''
+  form.tags = [...(src.tags ?? inline.tags ?? [])]
+}
+
+function articleFromRunDetail(detail: WorkflowRunDetail): WorkflowArticleOutput | null {
+  for (const stepRun of [...(detail.steps ?? [])].reverse()) {
+    const article = stepRun.output?.article
+    if (article && (article.content !== undefined || article.title !== undefined)) return article
+  }
+  return null
+}
+
+async function openReview(run: ReviewWaitingRun) {
+  reviewingId.value = run.run_id
+  clear()
+  comment.value = ''
+  commentError.value = ''
+  fillForm(run)
+  nextTick(() => reviewPanel.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }))
+  if (run.article.content === undefined) {
+    loadingArticle.value = true
+    try {
+      const detail = await api.get<WorkflowRunDetail>(`/workflow-runs/${run.run_id}`)
+      if (reviewingId.value === run.run_id) {
+        const full = articleFromRunDetail(detail)
+        if (full) fillForm(run, full)
+      }
+    } catch {
+      // Sem o detalhe da execução, o painel continua com título e resumo da fila.
+    } finally {
+      if (reviewingId.value === run.run_id) loadingArticle.value = false
+    }
+  }
+}
+
+function closeReview() {
+  reviewingId.value = null
+  loadingArticle.value = false
+  askReject.value = false
+  clear()
+  comment.value = ''
+  commentError.value = ''
+}
+
+// `?run=ID` (vindo do botão "Revisar agora" na execução) abre o painel direto.
+let autoOpened = ''
+watch([waiting, () => String(route.query.run ?? '')], ([list, queryRun]) => {
+  if (!queryRun || queryRun === autoOpened) return
+  const id = Number(queryRun)
+  if (!Number.isFinite(id) || id <= 0) return
+  const run = list.find((r) => r.run_id === id)
+  if (!run) return
+  autoOpened = queryRun
+  openReview(run)
+}, { immediate: true })
+
+function articlePayload(): ApprovalArticleInput {
+  return {
+    title: form.title,
+    excerpt: form.excerpt,
+    meta_description: form.meta_description,
+    content: form.content,
+    tags: [...form.tags],
+  }
+}
+
+function decide(action: ApprovalAction) {
+  if (action === 'reject') {
+    askReject.value = true
+    return
+  }
+  sendDecision(action)
+}
+
+async function sendDecision(action: ApprovalAction) {
+  const run = reviewingRun.value
+  if (!run || acting.value) return
+  clear()
+  commentError.value = ''
+  const text = comment.value.trim()
+  if (action === 'changes' && !text) {
+    commentError.value = 'Escreva um comentário para pedir ajustes.'
+    return
+  }
+  acting.value = action
+  const body: ApprovalInput = { action, article: articlePayload() }
+  if (text) body.comment = text
+  try {
+    await api.post(`/workflows/runs/${run.run_id}/approval`, body)
+    toast.success(
+      action === 'approve' ? 'Artigo aprovado e fluxo retomado.'
+        : action === 'changes' ? 'Ajustes pedidos ao fluxo.'
+          : 'Execução rejeitada; artigo salvo como rascunho.',
+    )
+    askReject.value = false
+    reviewingId.value = null
+    comment.value = ''
+    await reloadQueue()
+  } catch (e) {
+    if (e instanceof AdminApiError && (e.code === 'comment_required' || e.fields.comment)) {
+      commentError.value = e.fields.comment ?? e.message
+      toast.error(commentError.value)
+    } else {
+      const painted = applyError(e)
+      if (!painted && e instanceof AdminApiError && e.code === 'run_not_waiting') {
+        askReject.value = false
+        await reloadQueue()
+      }
+    }
+  } finally {
+    acting.value = null
+  }
+}
+
+// ---------- Ações sobre artigos em revisão ----------
+
+const articleAction = ref<{ kind: 'publish' | 'archive'; article: ReviewArticle } | null>(null)
+const articleDialogOpen = computed({
+  get: () => !!articleAction.value,
+  set: (open: boolean) => { if (!open) articleAction.value = null },
+})
+const articleBusy = ref(false)
+
+async function runArticleAction() {
+  const action = articleAction.value
+  if (!action || articleBusy.value) return
+  articleBusy.value = true
+  try {
+    await api.patch(`/articles/${action.article.slug}`, { status: action.kind === 'publish' ? 'published' : 'archived' })
+    toast.success(action.kind === 'publish' ? 'Artigo publicado.' : 'Artigo arquivado.')
+    articleAction.value = null
+    await reloadQueue()
+  } catch (e) {
+    toast.error(e instanceof AdminApiError ? e.message : 'Não foi possível concluir a ação.')
+  } finally {
+    articleBusy.value = false
+  }
+}
+
+function originText(article: ReviewArticle): string {
+  if (article.origin === 'agent') return 'Agente'
+  if (article.origin === 'workflow') return 'Fluxo'
+  if (article.origin === 'human') return 'Humano'
+  // Artigos de IA: ligados a uma execução de fluxo são "Fluxo"; senão, do agente.
+  if (article.origin === 'ai' && article.workflow_run_id == null && article.agent) return 'Agente'
+  if (article.workflow_run_id != null) return 'Fluxo'
+  return originLabel(article.origin)
+}
+
+function hasReview(review: { score?: number | null; issues?: string[] } | null | undefined): boolean {
+  return !!review && ((review.score !== null && review.score !== undefined) || !!review.issues?.length)
+}
+</script>
+
+<template>
+  <div class="queue-page">
+    <AdminPageHeader title="Para revisar" subtitle="Artigos aguardando aprovação e artigos em revisão humana.">
+      <template #actions>
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="status === 'pending'" @click="reloadQueue()">
+          <AppIcon name="refresh-cw" :size="14" /> Atualizar
+        </button>
+      </template>
+    </AdminPageHeader>
+
+    <div v-if="error && !data" class="notice" role="alert">
+      <p>Não foi possível carregar a fila de revisão. {{ error.message }}</p>
+      <button type="button" class="btn btn-ghost btn-sm" @click="reloadQueue()">Tentar de novo</button>
+    </div>
+    <p v-else-if="!data" class="muted" role="status">Carregando…</p>
+
+    <template v-else>
+      <div v-if="isEmpty" class="empty-queue">
+        <AdminEmptyState
+          title="Fila vazia"
+          description="Nada para revisar. A automação está cuidando de tudo."
+          icon="circle-check"
+        />
+      </div>
+
+      <section class="queue-section" aria-labelledby="title-waiting">
+        <div class="section-head">
+          <h2 id="title-waiting">Aguardando aprovação</h2>
+          <span v-if="waiting.length" class="count">{{ waiting.length }}</span>
+        </div>
+
+        <div v-if="waiting.length" class="cards">
+          <article v-for="run in waiting" :key="run.run_id" class="review-card" :data-run="run.run_id">
+            <header class="card-head">
+              <div class="card-titles">
+                <h3>{{ run.article.title || 'Artigo sem título' }}</h3>
+                <p class="meta">{{ run.workflow.name }} · {{ run.step.name }}</p>
+              </div>
+              <span class="pill">{{ run.article.word_count }} palavras</span>
+            </header>
+            <p v-if="run.article.excerpt" class="excerpt">{{ run.article.excerpt }}</p>
+            <p class="timing">
+              <span class="timing-item">{{ formatWaitingSince(run.waiting_since) || 'aguardando' }}</span>
+              <span class="timing-item">· {{ formatDeadline(run.waiting_until) }}</span>
+            </p>
+            <div v-if="run.last_review && hasReview(run.last_review)" class="last-review">
+              <p class="review-score"><strong>Nota da IA:</strong> {{ run.last_review.score ?? '–' }}</p>
+              <template v-if="run.last_review.issues?.length">
+                <p class="issues-title">Problemas apontados</p>
+                <ul class="issues">
+                  <li v-for="(issue, i) in run.last_review.issues" :key="i">{{ issue }}</li>
+                </ul>
+              </template>
+            </div>
+            <div class="card-actions">
+              <button type="button" class="btn btn-sm" @click="openReview(run)"><AppIcon name="user-check" :size="14" /> Revisar</button>
+            </div>
+          </article>
+        </div>
+        <p v-else-if="!isEmpty" class="muted section-empty">Nenhuma execução aguardando aprovação.</p>
+
+        <div v-if="reviewingRun" ref="reviewPanel" class="review-panel" :data-run="reviewingRun.run_id">
+          <AdminCard :title="`Revisar: ${reviewingRun.article.title || 'artigo'}`">
+            <template #actions>
+              <button type="button" class="btn btn-ghost btn-sm" @click="closeReview">Fechar</button>
+            </template>
+            <p class="panel-meta">{{ reviewingRun.workflow.name }} · {{ reviewingRun.step.name }}</p>
+            <p v-if="loadingArticle" class="muted" role="status">Carregando artigo…</p>
+            <form class="panel-form" novalidate @submit.prevent>
+              <AdminField label="Título" required :error="errors.title">
+                <AdminInput v-model="form.title" :maxlength="200" @update:model-value="clear('title')" />
+              </AdminField>
+              <AdminField label="Resumo" :error="errors.excerpt" hint="Até 300 caracteres.">
+                <AdminTextarea v-model="form.excerpt" :rows="3" :maxlength="300" @update:model-value="clear('excerpt')" />
+              </AdminField>
+              <AdminField label="Meta description" :error="errors.meta_description" hint="Até 160 caracteres.">
+                <AdminTextarea v-model="form.meta_description" :rows="2" :maxlength="160" @update:model-value="clear('meta_description')" />
+              </AdminField>
+              <AdminField label="Conteúdo" required :error="errors.content">
+                <AdminMarkdownEditor v-model="form.content" @update:model-value="clear('content')" />
+              </AdminField>
+              <AdminField label="Tags" :error="errors.tags" hint="Até 10. Enter ou vírgula adiciona.">
+                <AdminTagsInput v-model="form.tags" :max="10" placeholder="Digite uma tag" />
+              </AdminField>
+              <AdminField label="Comentário" :error="commentError" hint="Obrigatório para pedir ajustes; opcional para aprovar ou rejeitar.">
+                <AdminTextarea v-model="comment" :rows="3" @update:model-value="commentError = ''" />
+              </AdminField>
+              <div class="panel-actions">
+                <button type="button" class="btn btn-sm" :disabled="!!acting" :aria-busy="acting === 'approve'" @click="decide('approve')">
+                  {{ acting === 'approve' ? 'Aprovando…' : 'Aprovar' }}
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="!!acting" :aria-busy="acting === 'changes'" @click="decide('changes')">
+                  {{ acting === 'changes' ? 'Enviando…' : 'Pedir ajustes' }}
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" :disabled="!!acting" @click="decide('reject')">
+                  Rejeitar
+                </button>
+              </div>
+            </form>
+          </AdminCard>
+        </div>
+      </section>
+
+      <section class="queue-section" aria-labelledby="title-articles">
+        <div class="section-head">
+          <h2 id="title-articles">Artigos em revisão</h2>
+          <span v-if="articles.length" class="count">{{ articles.length }}</span>
+        </div>
+
+        <div v-if="articles.length" class="cards">
+          <article v-for="article in articles" :key="article.id" class="review-card" :data-article="article.slug">
+            <header class="card-head">
+              <div class="card-titles">
+                <h3>{{ article.title }}</h3>
+                <p class="meta">
+                  Origem: {{ originText(article) }}<template v-if="article.agent"> · {{ article.agent.name }}</template>
+                </p>
+              </div>
+              <span class="pill origin">{{ originText(article) }}</span>
+            </header>
+            <p v-if="article.excerpt" class="excerpt">{{ article.excerpt }}</p>
+            <p v-if="article.updated_at" class="timing">Atualizado em {{ formatDateTime(article.updated_at) }}</p>
+            <div v-if="article.last_review && hasReview(article.last_review)" class="last-review">
+              <p class="review-score"><strong>Nota da IA:</strong> {{ article.last_review.score ?? '–' }}</p>
+              <template v-if="article.last_review.issues?.length">
+                <p class="issues-title">Problemas apontados</p>
+                <ul class="issues">
+                  <li v-for="(issue, i) in article.last_review.issues" :key="i">{{ issue }}</li>
+                </ul>
+              </template>
+            </div>
+            <div class="card-actions">
+              <button type="button" class="btn btn-sm" @click="articleAction = { kind: 'publish', article }">
+                <AppIcon name="send" :size="14" /> Publicar
+              </button>
+              <NuxtLink :to="`/admin/artigos/${article.slug}`" class="btn btn-ghost btn-sm">
+                <AppIcon name="pencil" :size="14" /> Editar
+              </NuxtLink>
+              <button type="button" class="btn btn-ghost btn-sm danger" @click="articleAction = { kind: 'archive', article }">
+                <AppIcon name="trash" :size="14" /> Arquivar
+              </button>
+            </div>
+          </article>
+        </div>
+        <p v-else-if="!isEmpty" class="muted section-empty">Nenhum artigo em revisão.</p>
+      </section>
+    </template>
+
+    <AdminConfirmDialog
+      v-model:open="askReject"
+      title="Rejeitar este artigo?"
+      confirm-label="Rejeitar"
+      destructive
+      :loading="acting === 'reject'"
+      @confirm="sendDecision('reject')"
+    >
+      O fluxo será encerrado e o texto atual será salvo como rascunho. Você poderá continuar editando depois.
+    </AdminConfirmDialog>
+
+    <AdminConfirmDialog
+      v-model:open="articleDialogOpen"
+      :title="articleAction?.kind === 'publish' ? 'Publicar este artigo?' : 'Arquivar este artigo?'"
+      :confirm-label="articleAction?.kind === 'publish' ? 'Publicar' : 'Arquivar'"
+      :destructive="articleAction?.kind === 'archive'"
+      :loading="articleBusy"
+      @confirm="runArticleAction"
+    >
+      <template v-if="articleAction?.kind === 'publish'">
+        “{{ articleAction.article.title }}” ficará visível no blog agora (ou na data de publicação, se houver).
+      </template>
+      <template v-else-if="articleAction">
+        “{{ articleAction.article.title }}” sai do ar e vai para o arquivo. Você pode publicar de novo depois.
+      </template>
+    </AdminConfirmDialog>
+  </div>
+</template>
+
+<style scoped>
+.queue-page { display: grid; gap: 24px; min-width: 0; }
+.queue-section { display: grid; gap: 14px; min-width: 0; }
+.section-head { display: flex; align-items: center; gap: 8px; }
+.section-head h2 { font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--mint); color: var(--forest); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; min-width: 0; }
+.review-card { display: grid; gap: 10px; align-content: start; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
+.card-titles { min-width: 0; }
+.card-titles h3 { font-size: 15.5px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; }
+.meta { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.pill { flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; background: #eceeea; color: #4a524c; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+.pill.origin { background: var(--a-info-bg); color: var(--a-info); }
+.excerpt { margin: 0; font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+.timing { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; font-size: 12.5px; color: var(--muted); }
+.timing-item { overflow-wrap: anywhere; }
+.last-review { display: grid; gap: 4px; padding: 10px 12px; border-radius: 8px; background: #f6f7f5; min-width: 0; }
+.review-score { margin: 0; font-size: 13px; }
+.issues-title { margin: 4px 0 0; font-size: 12.5px; font-weight: 700; }
+.issues { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.btn.danger { color: var(--a-danger); }
+.empty-queue { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.review-panel { min-width: 0; scroll-margin-top: 14px; }
+.panel-meta { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.panel-form { display: grid; gap: 16px; min-width: 0; }
+.panel-form > * { min-width: 0; }
+.panel-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
+.muted { margin: 0; color: var(--muted); font-size: 14px; }
+.section-empty { padding: 14px 16px; border: 1px dashed #c9d0ca; border-radius: var(--radius); }
+.notice { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 18px; border-radius: var(--radius); background: var(--white); border: 1px solid var(--line); }
+.notice p { margin: 0; }
+@media (max-width: 560px) {
+  .review-card { padding: 14px; }
+  .panel-actions .btn { flex: 1 1 auto; }
+}
+</style>

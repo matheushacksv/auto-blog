@@ -1,5 +1,5 @@
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -82,6 +82,157 @@ def recover_stale_runs(now=None):
             run.save(update_fields=["retry_at"])
         recovered += 1
     return recovered
+
+
+def _iso(value):
+    return value.astimezone(UTC).isoformat() if value is not None else None
+
+
+def _parse_waiting_until(output):
+    raw = (output or {}).get("waiting_until")
+    if not raw:
+        return None
+    if isinstance(raw, datetime):
+        return raw
+    try:
+        value = datetime.fromisoformat(str(raw))
+    except ValueError:
+        return None
+    if timezone.is_naive(value):
+        value = timezone.make_aware(value)
+    return value
+
+
+def _enter_waiting(run, step, attempt, now):
+    timeout_hours = step["config"].get("timeout_hours")
+    waiting_until = now + timedelta(hours=timeout_hours) if timeout_hours is not None else None
+    attempt.status = WorkflowStepRun.Status.WAITING
+    attempt.output = {**(attempt.output or {}), "waiting_until": _iso(waiting_until)}
+    attempt.summary = "Aguardando aprovação"
+    attempt.save(update_fields=["status", "output", "summary"])
+    run.status = Status.WAITING
+    run.current_step = step["key"]
+    run.step_started_at = None
+    run.retry_at = None
+    run.attempts = 0
+    run.save(update_fields=["status", "current_step", "step_started_at", "retry_at", "attempts"])
+
+
+def apply_approval_decision(run, step, attempt, now, *, action, decision, decided_by, comment):
+    context = run.context
+    context.setdefault("visits", {})
+    context["visits"][step["key"]] = attempt.iteration
+    output = {
+        **(attempt.output or {}),
+        "decided_by": decided_by,
+        "decided_at": _iso(now),
+        "decision": decision,
+        "comment": comment,
+    }
+    summaries = {
+        "approve": "Aprovado",
+        "changes": "Ajustes solicitados",
+        "reject": "Rejeitado",
+        "timeout_approve": "Aprovado por prazo",
+        "timeout_review": "Prazo expirado: enviado para revisão",
+    }
+    summary = summaries[action]
+
+    if action in {"reject", "timeout_review"}:
+        saved_status = "draft" if action == "reject" else "review"
+        if run.article_id is None:
+            _save_article(run, saved_status)
+        else:
+            article = Article.objects.filter(pk=run.article_id).first()
+            if article is not None:
+                article.status = saved_status
+                if saved_status != "published":
+                    article.published_at = None
+                article.save(update_fields=["status", "published_at"])
+            run.outcome = saved_status
+        attempt.status = WorkflowStepRun.Status.SUCCEEDED
+        attempt.output = output
+        attempt.summary = summary[:300]
+        attempt.finished_at = now
+        attempt.save()
+        run.current_step = None
+        run.step_started_at = None
+        run.retry_at = None
+        run.attempts = 0
+        run.error = run.error_code = ""
+        run.status = Status.SUCCEEDED
+        run.finished_at = now
+        run.save()
+        return
+
+    if action in {"approve", "timeout_approve"}:
+        previous = context.get("last_review") or {}
+        context["last_review"] = {
+            "approved": True,
+            "score": previous.get("score"),
+            "feedback": comment,
+            "issues": [],
+        }
+    elif action == "changes":
+        context["last_review"] = {"approved": False, "feedback": comment, "issues": [comment]}
+
+    target = next_step(step, run.workflow_steps, context, attempt.iteration)
+    if target is not None:
+        destination = next(item for item in run.workflow_steps if item["key"] == target)
+        if context["visits"].get(target, 0) >= destination["config"].get("max_visits", 3):
+            target = None
+            summary = f"{summary}. Limite de tentativas atingido."
+
+    attempt.status = WorkflowStepRun.Status.SUCCEEDED
+    attempt.output = output
+    attempt.summary = summary[:300]
+    attempt.finished_at = now
+    attempt.save()
+    run.current_step = target
+    run.step_started_at = None
+    run.retry_at = None
+    run.attempts = 0
+    run.error = run.error_code = ""
+    if target is None:
+        if run.article_id is None and context.get("article"):
+            _save_article(run, "review")
+        run.status = Status.SUCCEEDED
+        run.finished_at = now
+    else:
+        run.status = Status.RUNNING
+        run.finished_at = None
+    run.save()
+
+
+@transaction.atomic
+def expire_approvals(now=None):
+    now = now or timezone.now()
+    expired = 0
+    runs = WorkflowRun.objects.select_for_update(skip_locked=True).filter(status=Status.WAITING).order_by("pk")
+    for run in runs:
+        attempt = (
+            run.steps.select_for_update()
+            .filter(status=WorkflowStepRun.Status.WAITING)
+            .order_by("-pk")
+            .first()
+        )
+        if attempt is None:
+            continue
+        waiting_until = _parse_waiting_until(attempt.output)
+        if waiting_until is None or waiting_until > now:
+            continue
+        step = next((item for item in run.workflow_steps if item["key"] == run.current_step), None)
+        if step is None or step["kind"] != StepKind.APPROVAL:
+            continue
+        if step["config"].get("on_timeout", "review") == "approve":
+            decision = "timeout_approve"
+        else:
+            decision = "timeout_review"
+        apply_approval_decision(
+            run, step, attempt, now, action=decision, decision=decision, decided_by=None, comment="",
+        )
+        expired += 1
+    return expired
 
 
 @transaction.atomic
@@ -233,7 +384,20 @@ def _lock_attempt(run_id, attempt_id):
     return run, attempt
 
 
-def execute_step(run, step, attempt, runner: StepRunner | None = None):
+def execute_step(run, step, attempt, runner: StepRunner | None = None, now=None):
+    now = now or timezone.now()
+    if step["kind"] == StepKind.APPROVAL:
+        with transaction.atomic():
+            locked_run, active_attempt = _lock_attempt(run.pk, attempt.pk)
+            if active_attempt is not None:
+                if not locked_run.context.get("article"):
+                    _fail_step(
+                        locked_run, active_attempt,
+                        "the step requires an article in the workflow context", "no_article_yet", now,
+                    )
+                else:
+                    _enter_waiting(locked_run, step, active_attempt, now)
+        return
     try:
         result = _run_step(run, step, runner)
         with transaction.atomic():
@@ -256,10 +420,12 @@ def execute_step(run, step, attempt, runner: StepRunner | None = None):
 
 
 def run_workflow_tick(runner: StepRunner | None = None, now=None) -> int:
+    now = now or timezone.now()
+    expired = expire_approvals(now)
     recover_stale_runs(now)
     enqueue_recurring_runs(now)
     claimed = claim_next_step(now)
     if claimed is None:
-        return 0
-    execute_step(*claimed, runner=runner)
+        return 1 if expired else 0
+    execute_step(*claimed, runner=runner, now=now)
     return 1

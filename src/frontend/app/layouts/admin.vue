@@ -15,12 +15,30 @@ const allowedNav = computed(() => ADMIN_NAV.filter(item => !item.superuserOnly |
 const current = computed(() => allowedNav.value.find((i) => isNavActive(i, route.path)))
 const displayName = computed(() => user.value?.name || user.value?.email || '')
 
-// Trocar de tela fecha o menu móvel; Esc também.
-watch(() => route.fullPath, () => (menuOpen.value = false))
+// Badge "Para revisar": atualiza ao navegar e a cada 60 s com a aba visível.
+const { total: reviewTotal, refresh: refreshReviewCount } = useReviewQueueCount()
+let reviewTimer: ReturnType<typeof setInterval> | null = null
+const onReviewVisibility = () => {
+  if (document.visibilityState === 'visible') refreshReviewCount()
+}
+watch(() => route.fullPath, () => {
+  menuOpen.value = false
+  refreshReviewCount()
+})
 onMounted(() => {
   const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (menuOpen.value = false)
   window.addEventListener('keydown', onKey)
-  onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+  document.addEventListener('visibilitychange', onReviewVisibility)
+  refreshReviewCount()
+  reviewTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') refreshReviewCount()
+  }, 60_000)
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKey)
+    document.removeEventListener('visibilitychange', onReviewVisibility)
+    if (reviewTimer) clearInterval(reviewTimer)
+    reviewTimer = null
+  })
 })
 </script>
 
@@ -54,7 +72,13 @@ onMounted(() => {
             :class="{ active: isNavActive(item, route.path) }"
             :aria-current="isNavActive(item, route.path) ? 'page' : undefined"
           >
-            <AppIcon :name="item.icon" :size="18" />{{ item.label }}
+            <AppIcon :name="item.icon" :size="18" /><span class="nav-label">{{ item.label }}</span>
+            <span
+              v-if="item.to === '/admin/revisao' && reviewTotal > 0"
+              class="nav-badge"
+              data-testid="review-badge"
+              :aria-label="`${reviewTotal} itens para revisar`"
+            >{{ reviewTotal }}</span>
           </NuxtLink>
         </nav>
         <div class="user">
@@ -93,6 +117,8 @@ nav { display: flex; flex: 1; flex-direction: column; gap: 2px; overflow-y: auto
 .nav-link:hover { background: var(--dark-2); }
 .nav-link.active { background: rgba(23, 184, 103, 0.14); color: #fff; box-shadow: inset 3px 0 0 var(--green); }
 .nav-link.active svg { color: var(--green); }
+.nav-label { min-width: 0; overflow-wrap: anywhere; }
+.nav-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; margin-left: auto; padding: 0 7px; border-radius: 999px; background: var(--green); color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .user { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; padding: 14px 12px 0; border-top: 1px solid var(--dark-line); }
 .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .logout { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--dark-line); border-radius: 8px; background: transparent; color: var(--on-dark); font-size: 13px; font-weight: 600; }

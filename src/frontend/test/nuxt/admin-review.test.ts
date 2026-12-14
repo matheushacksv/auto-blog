@@ -1,0 +1,374 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import { h } from 'vue'
+import { createError, readBody } from 'h3'
+import AdminLayout from '~/layouts/admin.vue'
+import ReviewPage from '~/pages/admin/revisao.vue'
+import type { ReviewQueue, ReviewQueueCounts, ReviewWaitingRun } from '~~/shared/types/review'
+import type { WorkflowRunDetail } from '~~/shared/types/workflows'
+import { runDetailFx, stepRunFx, stepFx, workflowFx } from '../workflows-fixtures'
+import { byLabel } from './_admin'
+
+const NOW = Date.parse('2026-12-14T15:00:00Z')
+
+function emptyCounts(): ReviewQueueCounts {
+  return { waiting_runs: 0, review_articles: 0, total: 0 }
+}
+
+function waitingRunFx(over: Partial<ReviewWaitingRun> = {}): ReviewWaitingRun {
+  return {
+    run_id: 5,
+    workflow: { id: 1, name: 'Revisado por humano' },
+    step: { key: 'aprovacao', name: 'Aprovação manual' },
+    article: { title: 'Artigo aguardando', excerpt: 'Resumo aguardando aprovação.', word_count: 820 },
+    last_review: { score: 72, issues: ['Título genérico', 'Falta exemplo prático'] },
+    waiting_since: '2026-12-14T12:00:00Z',
+    waiting_until: '2026-12-16T12:00:00Z',
+    ...over,
+  }
+}
+
+function queued(): ReviewQueue {
+  return {
+    waiting_runs: [waitingRunFx()],
+    review_articles: [{
+      id: 7,
+      slug: 'em-revisao',
+      title: 'Artigo em revisão',
+      excerpt: 'Resumo do artigo em revisão.',
+      origin: 'agent',
+      agent: { id: 2, name: 'Redator de vendas' },
+      workflow_run_id: 9,
+      last_review: { score: 85, issues: ['Citação sem fonte'] },
+      updated_at: '2026-12-14T10:00:00Z',
+    }],
+    counts: { waiting_runs: 1, review_articles: 1, total: 2 },
+  }
+}
+
+function fullRunDetail(): WorkflowRunDetail {
+  const approvalStep = stepFx({
+    id: 15, position: 2, key: 'aprovacao', name: 'Aprovação manual', kind: 'approval',
+    agent_id: null, agent: null, config: { timeout_hours: 48, on_timeout: 'review' }, transitions: [],
+  })
+  return runDetailFx({
+    id: 5,
+    status: 'waiting',
+    current_step: 'aprovacao',
+    workflow: { id: 1, name: 'Revisado por humano' },
+    workflow_steps: [workflowFx().steps[0]!, workflowFx().steps[1]!, approvalStep, workflowFx().steps[3]!],
+    steps: [
+      stepRunFx({
+        id: 101,
+        step_key: 'rascunho',
+        step_name: 'Rascunho',
+        kind: 'draft',
+        output: {
+          article: {
+            title: 'Artigo da IA',
+            excerpt: 'Resumo da IA.',
+            meta_description: 'Meta da IA.',
+            content: '## Título\n\nTexto **forte**.',
+            tags: ['vendas', 'crm'],
+          },
+        },
+      }),
+      stepRunFx({ id: 106, step_key: 'aprovacao', step_name: 'Aprovação manual', kind: 'approval', status: 'waiting', output: {} }),
+    ],
+  })
+}
+
+let queue: ReviewQueue = queued()
+let runDetail: WorkflowRunDetail = fullRunDetail()
+let countValue: ReviewQueueCounts = emptyCounts()
+let countCalls = 0
+let queueCalls = 0
+let approvalCalls: { run: number; body: any }[] = []
+let patches: { slug: string; body: any }[] = []
+let approvalError: ReturnType<typeof createError> | null = null
+
+registerEndpoint('/admin-api/review-queue', () => {
+  queueCalls++
+  return queue
+})
+registerEndpoint('/admin-api/review-queue/count', () => {
+  countCalls++
+  return countValue
+})
+registerEndpoint('/admin-api/workflow-runs/5', () => runDetail)
+registerEndpoint('/admin-api/workflows/runs/5/approval', {
+  method: 'POST',
+  handler: async (event) => {
+    const body = await readBody(event)
+    approvalCalls.push({ run: 5, body })
+    if (approvalError) {
+      const err = approvalError
+      approvalError = null
+      throw err
+    }
+    queue = {
+      ...queue,
+      waiting_runs: queue.waiting_runs.filter((r) => r.run_id !== 5),
+      counts: { waiting_runs: 0, review_articles: queue.review_articles.length, total: queue.review_articles.length },
+    }
+    return { ok: true }
+  },
+})
+registerEndpoint('/admin-api/articles/em-revisao', {
+  method: 'PATCH',
+  handler: async (event) => {
+    const body = await readBody(event)
+    patches.push({ slug: 'em-revisao', body })
+    queue = {
+      ...queue,
+      review_articles: queue.review_articles.filter((a) => a.slug !== 'em-revisao'),
+      counts: { waiting_runs: queue.waiting_runs.length, review_articles: 0, total: queue.waiting_runs.length },
+    }
+    return { ...queue.review_articles[0], ...body }
+  },
+})
+
+beforeAll(() => {
+  useRouter().addRoute({ path: '/admin/:rest(.*)*', component: { render: () => null } })
+})
+
+const mounted: { unmount: () => void }[] = []
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  vi.restoreAllMocks()
+})
+
+beforeEach(() => {
+  clearNuxtData()
+  useState('adminUser').value = { id: 1, email: 'ana@ge.com', name: 'Ana Souza', is_staff: true }
+  useState('adminToasts').value = []
+  useState('reviewQueueCounts').value = null
+  vi.spyOn(Date, 'now').mockReturnValue(NOW)
+  queue = queued()
+  runDetail = fullRunDetail()
+  countValue = emptyCounts()
+  countCalls = 0
+  queueCalls = 0
+  approvalCalls = []
+  patches = []
+  approvalError = null
+})
+
+async function mountReview(route = '/admin/revisao') {
+  const w = await mountSuspended(ReviewPage as never, { route })
+  mounted.push(w)
+  return w
+}
+
+async function openPanel(w: Awaited<ReturnType<typeof mountReview>>) {
+  await vi.waitFor(() => expect(w.find('[data-run="5"]').exists()).toBe(true))
+  await w.find('[data-run="5"] button').trigger('click')
+  await vi.waitFor(() => expect((byLabel(w, 'Título').element as HTMLInputElement).value).toBe('Artigo da IA'))
+  return w.find('.review-panel')
+}
+
+describe('fila Para revisar', () => {
+  it('estado vazio mostra as duas seções e a mensagem de tranquilidade', async () => {
+    queue = { waiting_runs: [], review_articles: [], counts: emptyCounts() }
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.text()).toContain('Nada para revisar. A automação está cuidando de tudo.'))
+    expect(w.text()).toContain('Aguardando aprovação')
+    expect(w.text()).toContain('Artigos em revisão')
+    expect(w.find('[data-run]').exists()).toBe(false)
+    expect(w.find('[data-article]').exists()).toBe(false)
+  })
+
+  it('mostra execuções aguardando aprovação com fluxo, etapa, tempo, prazo e última revisão', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-run="5"]').exists()).toBe(true))
+    const card = w.find('[data-run="5"]')
+    expect(card.text()).toContain('Artigo aguardando')
+    expect(card.text()).toContain('Revisado por humano')
+    expect(card.text()).toContain('Aprovação manual')
+    expect(card.text()).toContain('820 palavras')
+    expect(card.text()).toContain('há 3 h')
+    expect(card.text()).toContain('faltam 1 d 21 h')
+    expect(card.text()).toContain('Nota da IA: 72')
+    expect(card.text()).toContain('Título genérico')
+    expect(card.text()).toContain('Falta exemplo prático')
+  })
+
+  it('card sem prazo mostra "sem prazo" e origem fluxo/humano são traduzidas', async () => {
+    queue = {
+      waiting_runs: [waitingRunFx({ run_id: 6, waiting_until: null })],
+      review_articles: [
+        { ...queued().review_articles[0]!, id: 8, slug: 'fluxo', title: 'Do fluxo', origin: 'workflow', agent: null },
+        { ...queued().review_articles[0]!, id: 9, slug: 'humano', title: 'Do humano', origin: 'human', agent: null, last_review: null },
+      ],
+      counts: { waiting_runs: 1, review_articles: 2, total: 3 },
+    }
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-run="6"]').exists()).toBe(true))
+    expect(w.find('[data-run="6"]').text()).toContain('sem prazo')
+    expect(w.find('[data-article="fluxo"]').text()).toContain('Origem: Fluxo')
+    expect(w.find('[data-article="humano"]').text()).toContain('Origem: Humano')
+    expect(w.find('[data-article="humano"]').text()).not.toContain('Nota da IA')
+  })
+
+  it('mostra artigo em revisão, origem com agente, nota, problemas e ações', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-article="em-revisao"]').exists()).toBe(true))
+    const card = w.find('[data-article="em-revisao"]')
+    expect(card.text()).toContain('Artigo em revisão')
+    expect(card.text()).toContain('Origem: Agente · Redator de vendas')
+    expect(card.text()).toContain('Nota da IA: 85')
+    expect(card.text()).toContain('Citação sem fonte')
+    expect(card.find('a').attributes('href')).toBe('/admin/artigos/em-revisao')
+    expect(card.findAll('button').map((b) => b.text())).toEqual(['Publicar', 'Arquivar'])
+  })
+
+  it('Publicar pede confirmação e envia PATCH status=published', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-article="em-revisao"]').exists()).toBe(true))
+    await w.findAll('[data-article="em-revisao"] button').find((b) => b.text() === 'Publicar')!.trigger('click')
+    await flushPromises()
+    const dialog = w.findAll('dialog').find((d) => d.text().includes('Publicar este artigo?'))!
+    expect(dialog.text()).toContain('Artigo em revisão')
+    await dialog.findAll('.buttons button').at(-1)!.trigger('click')
+    await vi.waitFor(() => expect(patches).toEqual([{ slug: 'em-revisao', body: { status: 'published' } }]))
+    await vi.waitFor(() => expect(w.find('[data-article="em-revisao"]').exists()).toBe(false))
+  })
+
+  it('Arquivar pede confirmação e envia PATCH status=archived', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-article="em-revisao"]').exists()).toBe(true))
+    await w.findAll('[data-article="em-revisao"] button').find((b) => b.text() === 'Arquivar')!.trigger('click')
+    await flushPromises()
+    const dialog = w.findAll('dialog').find((d) => d.text().includes('Arquivar este artigo?'))!
+    await dialog.findAll('.buttons button').at(-1)!.trigger('click')
+    await vi.waitFor(() => expect(patches).toEqual([{ slug: 'em-revisao', body: { status: 'archived' } }]))
+  })
+
+  it('Revisar carrega artigo editável com prévia e Aprovar envia o artigo editado', async () => {
+    const w = await mountReview()
+    await openPanel(w)
+    expect((byLabel(w, 'Resumo').element as HTMLTextAreaElement).value).toBe('Resumo da IA.')
+    expect((byLabel(w, 'Meta description').element as HTMLTextAreaElement).value).toBe('Meta da IA.')
+    expect((byLabel(w, 'Conteúdo').element as HTMLTextAreaElement).value).toContain('Texto **forte**.')
+    expect((byLabel(w, 'Título').element as HTMLInputElement).value).toBe('Artigo da IA')
+
+    await w.findAll('button').find((b) => b.text() === 'Pré-visualizar')!.trigger('click')
+    await vi.waitFor(() => expect(w.find('.preview').text()).toContain('Texto forte.'))
+
+    await byLabel(w, 'Título').setValue('Título editado')
+    const tags = byLabel(w, 'Tags')
+    await tags.setValue('novo')
+    await tags.trigger('keydown', { key: 'Enter' })
+    await byLabel(w, 'Comentário').setValue('Pode publicar.')
+    await w.findAll('button').find((b) => b.text() === 'Aprovar')!.trigger('click')
+    await vi.waitFor(() => expect(approvalCalls).toHaveLength(1))
+    expect(approvalCalls[0]!.body).toEqual({
+      action: 'approve',
+      comment: 'Pode publicar.',
+      article: {
+        title: 'Título editado',
+        excerpt: 'Resumo da IA.',
+        meta_description: 'Meta da IA.',
+        content: '## Título\n\nTexto **forte**.',
+        tags: ['vendas', 'crm', 'novo'],
+      },
+    })
+    await vi.waitFor(() => expect(w.find('.review-panel').exists()).toBe(false))
+  })
+
+  it('Pedir ajustes exige comentário e envia action=changes com o comentário', async () => {
+    const w = await mountReview()
+    await openPanel(w)
+    await w.findAll('button').find((b) => b.text() === 'Pedir ajustes')!.trigger('click')
+    await vi.waitFor(() => expect(w.text()).toContain('Escreva um comentário para pedir ajustes.'))
+    expect(approvalCalls).toHaveLength(0)
+
+    await byLabel(w, 'Comentário').setValue('Deixe o texto mais direto.')
+    await w.findAll('button').find((b) => b.text() === 'Pedir ajustes')!.trigger('click')
+    await vi.waitFor(() => expect(approvalCalls).toHaveLength(1))
+    expect(approvalCalls[0]!.body).toMatchObject({
+      action: 'changes',
+      comment: 'Deixe o texto mais direto.',
+      article: { title: 'Artigo da IA', tags: ['vendas', 'crm'] },
+    })
+  })
+
+  it('Rejeitar pede confirmação antes de enviar action=reject', async () => {
+    const w = await mountReview()
+    await openPanel(w)
+    await w.findAll('button').find((b) => b.text() === 'Rejeitar')!.trigger('click')
+    await flushPromises()
+    const dialog = w.findAll('dialog').find((d) => d.text().includes('Rejeitar este artigo?'))!
+    expect(dialog.text()).toContain('rascunho')
+    expect(approvalCalls).toHaveLength(0)
+    await dialog.findAll('.buttons button').at(-1)!.trigger('click')
+    await vi.waitFor(() => expect(approvalCalls).toHaveLength(1))
+    expect(approvalCalls[0]!.body).toMatchObject({ action: 'reject', article: { title: 'Artigo da IA' } })
+  })
+
+  it('mapeia run_not_waiting quando a fila mudou durante a revisão', async () => {
+    const w = await mountReview()
+    await openPanel(w)
+    approvalError = createError({ statusCode: 409, data: { detail: 'run is not waiting', code: 'run_not_waiting' } })
+    await w.findAll('button').find((b) => b.text() === 'Aprovar')!.trigger('click')
+    await vi.waitFor(() => expect(useState<any[]>('adminToasts').value.some((t) => t.message === 'Esta execução não está mais aguardando aprovação.')).toBe(true))
+  })
+
+  it('?run=5 abre o painel de revisão direto', async () => {
+    const w = await mountReview('/admin/revisao?run=5')
+    await vi.waitFor(() => expect(w.find('.review-panel').exists()).toBe(true))
+    await vi.waitFor(() => expect((byLabel(w, 'Título').element as HTMLInputElement).value).toBe('Artigo da IA'))
+  })
+})
+
+describe('badge Para revisar no menu', () => {
+  const mountLayout = async (route = '/admin') => {
+    const w = await mountSuspended(AdminLayout, { route, slots: { default: () => h('p', 'conteúdo') } })
+    mounted.push(w)
+    return w
+  }
+
+  it('fica no topo da navegação e só aparece quando total > 0', async () => {
+    const w = await mountLayout()
+    await vi.waitFor(() => expect(countCalls).toBeGreaterThan(0))
+    const link = w.findAll('nav a')[0]!
+    expect(link.attributes('href')).toBe('/admin/revisao')
+    expect(link.text()).toBe('Para revisar')
+    expect(w.find('[data-testid="review-badge"]').exists()).toBe(false)
+
+    countValue = { waiting_runs: 1, review_articles: 2, total: 3 }
+    await useRouter().push('/admin/artigos')
+    await vi.waitFor(() => expect(w.find('[data-testid="review-badge"]').text()).toBe('3'))
+    expect(w.find('[data-testid="review-badge"]').attributes('aria-label')).toBe('3 itens para revisar')
+  })
+
+  it('atualiza a cada 60 s só com a aba visível', async () => {
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval')
+    const visibilityDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    let visible: DocumentVisibilityState = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visible })
+    try {
+      const w = await mountLayout()
+      await vi.waitFor(() => expect(countCalls).toBeGreaterThan(0))
+      const tick = intervalSpy.mock.calls.find((call) => call[1] === 60_000)?.[0] as unknown as () => void
+      expect(typeof tick).toBe('function')
+      const afterMount = countCalls
+
+      visible = 'hidden'
+      countValue = { waiting_runs: 0, review_articles: 4, total: 4 }
+      tick()
+      await flushPromises()
+      expect(countCalls).toBe(afterMount)
+      expect(w.find('[data-testid="review-badge"]').exists()).toBe(false)
+
+      visible = 'visible'
+      tick()
+      await vi.waitFor(() => expect(countCalls).toBe(afterMount + 1))
+      await vi.waitFor(() => expect(w.find('[data-testid="review-badge"]').text()).toBe('4'))
+    } finally {
+      if (visibilityDescriptor) Object.defineProperty(document, 'visibilityState', visibilityDescriptor)
+      else delete (document as any).visibilityState
+    }
+  })
+})

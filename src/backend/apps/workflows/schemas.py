@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 from apps.agents.schemas import CreatorOut, JobStatus, _aware, _clean_topics
 from apps.articles.schemas import CategoryOut, _clean_tags
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
+from core.text import make_excerpt
 
 
 class StepIn(Schema):
@@ -203,3 +204,85 @@ class WorkflowRunIn(Schema):
 class WorkflowRunFilters(Schema):
     workflow_id: int | None = None
     status: JobStatus | None = None
+
+
+class ApprovalArticleIn(Schema):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1)
+    excerpt: str | None = Field(default=None, max_length=300)
+    meta_description: str | None = Field(default=None, max_length=160)
+    tags: list[str] = []
+
+    @model_validator(mode="after")
+    def normalize(self) -> Self:
+        self.title = " ".join(self.title.split())
+        self.content = self.content.strip()
+        if not self.title or not self.content:
+            raise ValueError("title and content cannot be blank")
+        self.tags = _clean_tags(self.tags)
+        if not self.excerpt:
+            self.excerpt = make_excerpt(self.content)
+        if not self.meta_description:
+            self.meta_description = make_excerpt(self.excerpt, max_length=160)
+        return self
+
+
+class ApprovalIn(Schema):
+    action: Literal["approve", "changes", "reject"]
+    comment: str = ""
+    article: ApprovalArticleIn | None = None
+
+
+class ReviewLastOut(Schema):
+    score: int | None = None
+    issues: list[str] = []
+
+
+class WaitingArticleOut(Schema):
+    title: str
+    excerpt: str
+    word_count: int
+
+
+class WaitingStepOut(Schema):
+    key: str
+    name: str
+
+
+class WaitingRunOut(Schema):
+    run_id: int
+    workflow: WorkflowRefOut
+    step: WaitingStepOut
+    article: WaitingArticleOut
+    last_review: ReviewLastOut
+    waiting_since: datetime
+    waiting_until: datetime | None
+
+
+class ReviewAgentOut(Schema):
+    id: int
+    name: str
+
+
+class ReviewArticleOut(Schema):
+    id: int
+    slug: str
+    title: str
+    excerpt: str
+    origin: str
+    agent: ReviewAgentOut | None
+    workflow_run_id: int | None
+    last_review: ReviewLastOut | None
+    updated_at: datetime
+
+
+class ReviewCountsOut(Schema):
+    waiting_runs: int
+    review_articles: int
+    total: int
+
+
+class ReviewQueueOut(Schema):
+    waiting_runs: list[WaitingRunOut]
+    review_articles: list[ReviewArticleOut]
+    counts: ReviewCountsOut

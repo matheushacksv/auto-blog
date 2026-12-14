@@ -58,6 +58,7 @@ export interface AdminNavItem {
 
 /** Menu do admin. Outras telas entram aqui; a ordem é a do menu. */
 export const ADMIN_NAV: AdminNavItem[] = [
+  { label: 'Para revisar', to: '/admin/revisao', icon: 'inbox' },
   { label: 'Painel', to: '/admin', icon: 'layout-dashboard' },
   { label: 'Artigos', to: '/admin/artigos', icon: 'file-text' },
   { label: 'Cases', to: '/admin/cases', icon: 'briefcase' },

@@ -145,6 +145,7 @@ async function runAction() {
         <span v-if="run.outcome" class="outcome">{{ OUTCOME_LABEL[run.outcome] ?? run.outcome }}</span>
         <span v-if="run.final_score !== null && run.final_score !== undefined" class="outcome">nota final {{ run.final_score }}</span>
         <span v-if="polling" class="live" role="status"><span class="pulse" aria-hidden="true" /> Atualizando automaticamente</span>
+        <NuxtLink v-if="run.status === 'waiting'" :to="`/admin/revisao?run=${run.id}`" class="btn btn-sm review-now"><AppIcon name="user-check" :size="14" /> Revisar agora</NuxtLink>
         <NuxtLink v-if="run.article" :to="`/admin/artigos/${run.article.slug}`" class="article-link"><AppIcon name="file-text" :size="15" /> {{ run.article.title }}</NuxtLink>
       </div>
 
@@ -194,14 +195,14 @@ async function runAction() {
           >
             <template #step-after="{ step }">
               <div v-if="narrow && selectedKey === step.key && selectedStep" ref="inlineOutputEl" class="inline-output">
-                <AdminRunStepPanel :step="selectedStep" :runs="selectedRuns" @close="selectedKey = null" />
+                <AdminRunStepPanel :step="selectedStep" :runs="selectedRuns" :run-id="run.id" @close="selectedKey = null" />
               </div>
             </template>
           </AdminWorkflowDiagram>
         </section>
 
         <aside v-if="!narrow && selectedStep" class="output" aria-label="Saída da etapa">
-          <AdminRunStepPanel :step="selectedStep" :runs="selectedRuns" @close="selectedKey = null" />
+          <AdminRunStepPanel :step="selectedStep" :runs="selectedRuns" :run-id="run.id" @close="selectedKey = null" />
         </aside>
         <p v-else-if="!narrow" class="hint no-detail">Selecione uma etapa para ver a saída.</p>
       </div>
@@ -228,7 +229,7 @@ async function runAction() {
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: #2e9e5b; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
-.article-link { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--forest); font-size: 13px; font-weight: 600; }
+.article-link { display: inline-flex; align-items: center; gap: 6px; color: var(--forest); font-size: 13px; font-weight: 600; }
 .article-link:hover { text-decoration: underline; }
 .facts-card { margin-bottom: 20px; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 0; font-size: 14px; }

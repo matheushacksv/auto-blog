@@ -3,6 +3,9 @@ from ninja.pagination import PageNumberPagination, paginate
 
 from apps.workflows import services
 from apps.workflows.schemas import (
+    ApprovalIn,
+    ReviewCountsOut,
+    ReviewQueueOut,
     StepKindOut,
     WorkflowIn,
     WorkflowListOut,
@@ -81,3 +84,20 @@ def cancel_run(request, run_id: int):
 @router.post("/workflow-runs/{run_id}/retry", response=WorkflowRunOut)
 def retry_run(request, run_id: int):
     return services.retry_run_service(request.auth, run_id)
+
+
+@router.post("/workflows/runs/{run_id}/approval", response=WorkflowRunOut)
+def decide_approval(request, run_id: int, data: ApprovalIn):
+    return services.decide_approval_service(
+        request.auth, run_id, data.action, comment=data.comment, article=data.article,
+    )
+
+
+@router.get("/review-queue/count", response=ReviewCountsOut)
+def review_queue_count(request):
+    return services.review_queue_counts_service(request.auth)
+
+
+@router.get("/review-queue", response=ReviewQueueOut)
+def review_queue(request):
+    return services.review_queue_service(request.auth)

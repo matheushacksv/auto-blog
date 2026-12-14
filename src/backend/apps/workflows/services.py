@@ -13,7 +13,7 @@ from apps.agents.scheduling import next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, _resolve_category
 from apps.articles.models import Article, Category
 from apps.workflows import catalog
-from apps.workflows.models import Workflow, WorkflowRun, WorkflowStep
+from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStep, WorkflowStepRun
 from apps.workflows.transitions import validate_transitions
 from core.exceptions import Conflict, InvalidData, NotFound
 from core.permissions import ensure_staff
@@ -56,15 +56,23 @@ def _locked_workflow(user, workflow_id):
 
 
 def workflow_problems(workflow):
-    return [
+    problems = [
         {"code": "step_agent_required", "step_key": step.key, "message": "A etapa precisa de um agente."}
         for step in workflow.steps.all()
         if catalog.KINDS[step.kind][1] and step.agent_id is None
     ]
+    problems.extend(
+        {"code": "step_agent_not_allowed", "step_key": step.key, "message": "A etapa de aprovação não usa um agente."}
+        for step in workflow.steps.all()
+        if step.kind == StepKind.APPROVAL and step.agent_id is not None
+    )
+    return problems
 
 
 def _valid_config(value, spec):
     if spec["type"] == "int":
+        if value is None:
+            return spec.get("nullable", False)
         return type(value) is int and spec["min"] <= value <= spec["max"]
     if spec["type"] == "enum":
         return value in spec["options"]
@@ -89,6 +97,10 @@ def _validate_steps(steps):
         _, needs_agent, _, fields, _ = catalog.KINDS[step["kind"]]
         agent_id = step["agent_id"]
         prefix = f"steps.{index}"
+        if step["kind"] == StepKind.APPROVAL and agent_id is not None:
+            raise InvalidData(
+                "approval steps do not use an agent", code="step_agent_not_allowed", field=f"{prefix}.agent_id"
+            )
         if agent_id is None and needs_agent:
             raise InvalidData("a writing agent is required", code="step_agent_required", field=f"{prefix}.agent_id")
         if agent_id is not None and agent_id not in agents:
@@ -260,3 +272,157 @@ def retry_run_service(user, run_id):
 def run_category_id(run):
     category_id = run.workflow_defaults["category_id"]
     return category_id if Category.objects.filter(pk=category_id).exists() else None
+
+
+# ---------- Aprovação manual ----------
+
+
+@transaction.atomic
+def decide_approval_service(user, run_id, action, comment="", article=None):
+    from apps.agents.seo import normalize_generated_article
+    from apps.agents.writer import GeneratedArticle
+    from apps.workflows.worker import apply_approval_decision
+
+    ensure_staff(user)
+    run = WorkflowRun.objects.select_for_update().filter(pk=run_id).first()
+    if run is None:
+        raise NotFound("workflow run not found", code="workflow_run_not_found")
+    if run.status != Status.WAITING:
+        raise Conflict("run is not waiting for approval", code="run_not_waiting")
+    attempt = (
+        run.steps.select_for_update()
+        .filter(status=WorkflowStepRun.Status.WAITING, kind=StepKind.APPROVAL)
+        .order_by("-pk")
+        .first()
+    )
+    step = next((item for item in run.workflow_steps if item["key"] == run.current_step), None)
+    if attempt is None or step is None or step["kind"] != StepKind.APPROVAL:
+        raise Conflict("run is not waiting for approval", code="run_not_waiting")
+
+    comment = (comment or "").strip()
+    if action == "changes" and not comment:
+        raise InvalidData("comment is required when requesting changes", code="comment_required", field="comment")
+
+    if article is not None:
+        payload = article.model_dump() if hasattr(article, "model_dump") else dict(article)
+        generated = normalize_generated_article(GeneratedArticle.model_validate(payload))
+        run.context["article"] = generated.model_dump()
+
+    now = timezone.now()
+    decision = action
+    decided_by = user.name or user.email
+    apply_approval_decision(
+        run, step, attempt, now, action=action, decision=decision, decided_by=decided_by, comment=comment,
+    )
+    return get_run_service(user, run_id)
+
+
+# ---------- Fila de revisão ----------
+
+
+def _review_ref(context):
+    last_review = (context or {}).get("last_review")
+    if not isinstance(last_review, dict):
+        return None
+    issues = last_review.get("issues")
+    if not isinstance(issues, list):
+        issues = [] if issues is None else [str(issues)]
+    return {"score": last_review.get("score"), "issues": issues}
+
+
+def _waiting_until(output):
+    raw = (output or {}).get("waiting_until")
+    if not raw:
+        return None
+    if isinstance(raw, datetime):
+        value = raw
+    else:
+        try:
+            value = datetime.fromisoformat(str(raw))
+        except ValueError:
+            return None
+    if timezone.is_naive(value):
+        value = timezone.make_aware(value)
+    return value
+
+
+def _counts(waiting_runs, review_articles):
+    return {"waiting_runs": waiting_runs, "review_articles": review_articles, "total": waiting_runs + review_articles}
+
+
+def review_queue_counts_service(user):
+    ensure_staff(user)
+    waiting_runs = WorkflowRun.objects.filter(status=Status.WAITING).count()
+    review_articles = Article.objects.filter(status=Article.Status.REVIEW).count()
+    return _counts(waiting_runs, review_articles)
+
+
+def review_queue_service(user):
+    ensure_staff(user)
+    runs = list(
+        WorkflowRun.objects.select_related("workflow").filter(status=Status.WAITING).order_by("created_at", "pk")
+    )
+    waiting_steps = {}
+    for step_run in (
+        WorkflowStepRun.objects.filter(run__status=Status.WAITING, status=WorkflowStepRun.Status.WAITING)
+        .order_by("started_at", "pk")
+    ):
+        waiting_steps[step_run.run_id] = step_run
+
+    waiting_runs = []
+    for run in runs:
+        attempt = waiting_steps.get(run.pk)
+        snapshot = next((item for item in run.workflow_steps if item["key"] == run.current_step), None)
+        step_key = attempt.step_key if attempt else (run.current_step or "")
+        step_name = attempt.step_name if attempt else (snapshot["name"] if snapshot else "")
+        waiting_since = (
+            attempt.started_at if attempt else (run.step_started_at or run.started_at or run.created_at)
+        )
+        article = run.context.get("article") or {}
+        review = _review_ref(run.context) or {"score": None, "issues": []}
+        waiting_runs.append({
+            "run_id": run.pk,
+            "workflow": {"id": run.workflow_id, "name": run.workflow.name},
+            "step": {"key": step_key, "name": step_name},
+            "article": {
+                "title": str(article.get("title") or ""),
+                "excerpt": str(article.get("excerpt") or ""),
+                "word_count": len(str(article.get("content") or "").split()),
+            },
+            "last_review": review,
+            "waiting_since": waiting_since,
+            "waiting_until": _waiting_until(attempt.output) if attempt else None,
+        })
+    waiting_runs.sort(key=lambda item: (item["waiting_since"], item["run_id"]))
+
+    articles = list(
+        Article.objects.filter(status=Article.Status.REVIEW)
+        .select_related("agent")
+        .order_by("created_at", "pk")
+    )
+    article_ids = [article.pk for article in articles]
+    linked_runs = {}
+    for run in WorkflowRun.objects.filter(article_id__in=article_ids).order_by("pk"):
+        linked_runs[run.article_id] = run
+
+    review_articles = []
+    for article in articles:
+        agent = article.agent
+        run = linked_runs.get(article.pk)
+        review_articles.append({
+            "id": article.pk,
+            "slug": article.slug,
+            "title": article.title,
+            "excerpt": article.excerpt,
+            "origin": article.origin,
+            "agent": {"id": agent.pk, "name": agent.name} if agent else None,
+            "workflow_run_id": run.pk if run else None,
+            "last_review": _review_ref(run.context) if run else None,
+            "updated_at": article.updated_at,
+        })
+
+    return {
+        "waiting_runs": waiting_runs,
+        "review_articles": review_articles,
+        "counts": _counts(len(waiting_runs), len(review_articles)),
+    }

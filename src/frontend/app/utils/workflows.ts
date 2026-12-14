@@ -1,6 +1,7 @@
 // Utilitários puros dos fluxos de agentes (sem auto-imports: testáveis em Node).
 import type { IconName } from './icons'
 import type {
+  ApprovalActor,
   WorkflowCondition,
   WorkflowConfig,
   WorkflowConfigField,
@@ -34,10 +35,11 @@ export const KIND_META: Record<WorkflowKind, KindMeta> = {
   rewrite: { label: 'Reescrita', icon: 'pencil', description: 'Reescreve o artigo seguindo as instruções.' },
   image: { label: 'Capa', icon: 'image', description: 'Gera a imagem de capa do artigo.' },
   review: { label: 'Revisão', icon: 'circle-check', description: 'Dá uma nota e um feedback ao artigo.' },
+  approval: { label: 'Aprovação manual', icon: 'user-check', description: 'Pausa o fluxo até a decisão do admin.' },
   publish: { label: 'Publicação', icon: 'send', description: 'Salva o artigo com o status escolhido.' },
 }
 
-export const KIND_ORDER: WorkflowKind[] = ['research', 'draft', 'rewrite', 'image', 'review', 'publish']
+export const KIND_ORDER: WorkflowKind[] = ['research', 'draft', 'rewrite', 'image', 'review', 'approval', 'publish']
 
 export const kindLabel = (kind: WorkflowKind, kinds: WorkflowStepKind[] = []): string =>
   kinds.find((k) => k.kind === kind)?.label ?? KIND_META[kind]?.label ?? kind
@@ -194,6 +196,8 @@ export function configSummary(step: DiagramStep, kinds: WorkflowStepKind[] = [])
       const threshold = Number.isInteger(Number(cfg.threshold)) ? Number(cfg.threshold) : Number(f?.default ?? 80)
       return `Nota mínima ${threshold}`
     }
+    case 'approval':
+      return approvalSummary(cfg)
     case 'publish':
       return PUBLISH_STATUS_LABEL[String(cfg.status ?? 'published')] ?? 'Publica direto'
     case 'rewrite':
@@ -205,9 +209,35 @@ export function configSummary(step: DiagramStep, kinds: WorkflowStepKind[] = [])
   }
 }
 
+export const APPROVAL_ON_TIMEOUT_OPTIONS = [
+  { value: 'review', label: 'Envia para revisão' },
+  { value: 'approve', label: 'Segue como aprovado' },
+]
+
+/** Prazo da aprovação manual: inteiro 1–720 ou `null` (sem prazo). */
+export function approvalTimeoutHours(cfg: WorkflowConfig | undefined): number | null {
+  const raw = cfg?.timeout_hours
+  if (raw === undefined || raw === null || raw === '') return null
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 1 && n <= 720 ? n : null
+}
+
+/** "Espera até 48 h e depois envia para revisão" (ou "segue como aprovado", ou sem prazo). */
+export function approvalSummary(cfg: WorkflowConfig | undefined): string {
+  const hours = approvalTimeoutHours(cfg)
+  const after = cfg?.on_timeout === 'approve' ? 'segue como aprovado' : 'envia para revisão'
+  return hours === null
+    ? `Espera sem prazo e depois ${after}`
+    : `Espera até ${hours} h e depois ${after}`
+}
+
+export const approvalOnTimeout = (cfg: WorkflowConfig | undefined): 'approve' | 'review' =>
+  cfg?.on_timeout === 'approve' ? 'approve' : 'review'
+
 export function agentSummary(step: DiagramStep): string {
   // Etapas que não usam agente têm um rótulo próprio em vez de "Sem agente".
   if (step.kind === 'image') return 'Usa a chave da OpenAI'
+  if (step.kind === 'approval') return 'Decisão do admin'
   if (step.kind === 'publish') return 'Automático'
   if (!step.agent) return 'Sem agente'
   const provider = PROVIDER_LABEL[String(step.agent.provider)] ?? String(step.agent.provider ?? '')
@@ -244,7 +274,7 @@ export const emptyWorkflowForm = (): WorkflowFormState => ({
 })
 
 export function defaultStepConfig(kind: WorkflowKind, kinds: WorkflowStepKind[] = []): WorkflowConfig {
-  const config: WorkflowConfig = {}
+  const config: WorkflowConfig = kind === 'approval' ? { timeout_hours: null, on_timeout: 'review' } : {}
   for (const field of kinds.find((k) => k.kind === kind)?.config_fields ?? []) {
     if (field.default !== undefined && field.default !== null) config[field.name] = field.default
   }
@@ -344,7 +374,7 @@ export function buildWorkflowPayload(form: WorkflowFormState): WorkflowInput {
       key: s.key.trim(),
       name: s.name.trim(),
       kind: s.kind,
-      agent_id: s.agent_id,
+      agent_id: s.kind === 'approval' ? null : s.agent_id,
       instructions: s.instructions.trim(),
       config: cleanConfig(s.config),
       transitions: (s.transitions ?? []).map((t) => ({
@@ -388,6 +418,7 @@ export function validateWorkflowForm(form: WorkflowFormState, kinds: WorkflowSte
     const meta = kinds.find((k) => k.kind === step.kind)
     if (!meta && !KIND_META[step.kind]) stepErrors(i).kind = 'Tipo de etapa inválido.'
     for (const field of meta?.config_fields ?? []) {
+      if (step.kind === 'approval' && ['timeout_hours', 'on_timeout', 'max_visits'].includes(field.name)) continue
       const value = step.config?.[field.name]
       if (value === undefined || value === null || value === '') {
         if (field.type === 'int' && field.default === undefined) stepErrors(i)[`config.${field.name}`] = 'Campo obrigatório.'
@@ -400,6 +431,19 @@ export function validateWorkflowForm(form: WorkflowFormState, kinds: WorkflowSte
         else if (field.max !== undefined && n > field.max) stepErrors(i)[`config.${field.name}`] = `Máximo de ${field.max}.`
       } else if (field.type === 'enum' && field.options?.length && !field.options.includes(String(value))) {
         stepErrors(i)[`config.${field.name}`] = 'Opção inválida.'
+      }
+    }
+    if (step.kind === 'approval') {
+      const rawTimeout = step.config?.timeout_hours
+      if (rawTimeout !== undefined && rawTimeout !== null && rawTimeout !== '') {
+        const n = Number(rawTimeout)
+        if (!Number.isInteger(n)) stepErrors(i)['config.timeout_hours'] = 'Use um número inteiro.'
+        else if (n < 1) stepErrors(i)['config.timeout_hours'] = 'Mínimo de 1.'
+        else if (n > 720) stepErrors(i)['config.timeout_hours'] = 'Máximo de 720.'
+      }
+      const onTimeout = step.config?.on_timeout
+      if (onTimeout !== undefined && onTimeout !== null && onTimeout !== '' && !['approve', 'review'].includes(String(onTimeout))) {
+        stepErrors(i)['config.on_timeout'] = 'Opção inválida.'
       }
     }
     const maxVisits = step.config?.max_visits
@@ -457,9 +501,30 @@ export const workflowKindsFromSteps = (steps: { kind: WorkflowKind }[]): Workflo
 export const STEP_STATUS_LABEL: Record<string, string> = {
   pending: 'Pendente',
   running: 'Rodando',
+  waiting: 'Aguardando aprovação',
   succeeded: 'Ok',
   failed: 'Falhou',
   skipped: 'Pulada',
+}
+
+export const APPROVAL_DECISION_LABEL: Record<string, string> = {
+  approve: 'Aprovado',
+  changes: 'Ajustes solicitados',
+  reject: 'Rejeitado',
+  timeout_approve: 'Aprovado por prazo',
+  timeout_review: 'Prazo expirado: enviado para revisão',
+}
+
+export function decisionLabel(decision: string | null | undefined): string {
+  if (!decision) return 'Sem decisão'
+  return APPROVAL_DECISION_LABEL[decision] ?? decision
+}
+
+/** Nome legível de quem decidiu; `null`/vazio = decidido automaticamente por prazo. */
+export function actorLabel(actor: ApprovalActor | null | undefined): string {
+  if (actor === null || actor === undefined) return ''
+  if (typeof actor === 'string') return actor.trim()
+  return (actor.name ?? actor.email ?? '').trim()
 }
 
 export const OUTCOME_LABEL: Record<string, string> = {
@@ -500,8 +565,9 @@ export function diagramStepStatus(
 ): string {
   const last = latestStepRun(runs)
   if (last) return last.status
+  if (opts.runStatus === 'waiting' && opts.currentStep === stepKey) return 'waiting'
   if (opts.runStatus === 'running' && opts.currentStep === stepKey) return 'running'
-  if (opts.runStatus === 'pending' || opts.runStatus === 'running') return 'pending'
+  if (opts.runStatus === 'pending' || opts.runStatus === 'running' || opts.runStatus === 'waiting') return 'pending'
   return 'skipped'
 }
 
@@ -517,7 +583,9 @@ export function defaultRunStepKey(run: { status: string; current_step: string | 
   if (failed) return failed.step_key
   const running = statuses.find((s) => s.status === 'running')
   if (running) return running.step_key
-  if (run.status === 'running' && run.current_step) return run.current_step
+  const waiting = statuses.find((s) => s.status === 'waiting')
+  if (waiting) return waiting.step_key
+  if ((run.status === 'running' || run.status === 'waiting') && run.current_step) return run.current_step
   return null
 }
 

@@ -3,7 +3,7 @@
 import type { CreatedBy, JobStatus } from './admin'
 import type { Agent, AgentCategory } from './agents'
 
-export type WorkflowKind = 'research' | 'draft' | 'rewrite' | 'image' | 'review' | 'publish'
+export type WorkflowKind = 'research' | 'draft' | 'rewrite' | 'image' | 'review' | 'approval' | 'publish'
 
 /** Variáveis disponíveis nas condições. */
 export type WorkflowVariable = 'score' | 'approved' | 'word_count' | 'has_cover' | 'iteration'
@@ -97,7 +97,7 @@ export interface WorkflowPatch extends Partial<Omit<WorkflowInput, 'steps'>> {
 export type WorkflowRunStatus = JobStatus
 export type WorkflowTrigger = 'manual' | 'scheduled' | 'recurring'
 export type WorkflowOutcome = 'published' | 'scheduled' | 'review' | 'draft' | null
-export type WorkflowStepRunStatus = 'running' | 'succeeded' | 'failed' | 'skipped'
+export type WorkflowStepRunStatus = 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped'
 
 export interface WorkflowArticleRef {
   id: number
@@ -187,6 +187,33 @@ export interface WorkflowSlop {
   llm_score?: number
 }
 
+export type ApprovalAction = 'approve' | 'changes' | 'reject'
+export type ApprovalDecision = ApprovalAction | 'timeout_approve' | 'timeout_review'
+
+/** Quem decidiu a aprovação manual: usuário do admin, ou `null` quando expirou por prazo. */
+export type ApprovalActor = string | { id?: number; name?: string | null; email?: string | null }
+
+export interface ApprovalArticleInput {
+  title: string
+  excerpt: string
+  meta_description: string
+  content: string
+  tags: string[]
+}
+
+export interface ApprovalInput {
+  action: ApprovalAction
+  comment?: string
+  article?: ApprovalArticleInput
+}
+
+export interface WorkflowLastReview {
+  approved?: boolean
+  score?: number | null
+  feedback?: string | null
+  issues?: string[]
+}
+
 /** `StepRun.output` — os campos variam por kind. */
 export interface WorkflowStepOutput {
   notes?: string
@@ -202,6 +229,12 @@ export interface WorkflowStepOutput {
   article_id?: number
   slug?: string
   status?: string
+  /** Aprovação manual: decisão registrada no step run. */
+  decided_by?: ApprovalActor | null
+  decided_at?: string | null
+  decision?: ApprovalDecision | string | null
+  comment?: string | null
+  last_review?: WorkflowLastReview | null
 }
 
 /** `StepRunOut`. */

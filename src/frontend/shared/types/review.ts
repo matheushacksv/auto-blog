@@ -1,0 +1,53 @@
+// Tipos da fila "Para revisar" (espelham /api/review-queue e /api/review-queue/count).
+// Contrato: docs/revisao-manual-e-backup.md.
+
+export interface ReviewLastReview {
+  score: number | null
+  issues: string[]
+}
+
+/** Resumo do artigo exibido no cartão da execução aguardando aprovação. */
+export interface ReviewWaitingArticle {
+  title: string
+  excerpt: string
+  word_count: number
+  /** Opcionais: quando o backend os envia, o painel já os usa sem buscar a execução. */
+  meta_description?: string
+  content?: string
+  tags?: string[]
+}
+
+export interface ReviewWaitingRun {
+  run_id: number
+  workflow: { id: number; name: string }
+  step: { key: string; name: string }
+  article: ReviewWaitingArticle
+  last_review: ReviewLastReview | null
+  waiting_since: string | null
+  waiting_until: string | null
+}
+
+export interface ReviewArticle {
+  id: number
+  slug: string
+  title: string
+  excerpt: string
+  /** `agent`/`ai`, `workflow` ou `human`. */
+  origin: string
+  agent: { id: number; name: string } | null
+  workflow_run_id: number | null
+  last_review: ReviewLastReview | null
+  updated_at: string | null
+}
+
+export interface ReviewQueueCounts {
+  waiting_runs: number
+  review_articles: number
+  total: number
+}
+
+export interface ReviewQueue {
+  waiting_runs: ReviewWaitingRun[]
+  review_articles: ReviewArticle[]
+  counts: ReviewQueueCounts
+}

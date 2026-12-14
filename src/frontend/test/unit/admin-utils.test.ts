@@ -52,8 +52,9 @@ describe('menu', () => {
     expect(isNavActive(item('/admin/artigos'), '/admin/artigos/12/editar')).toBe(true)
     expect(isNavActive(item('/admin/artigos'), '/admin/artigos-x')).toBe(false)
   })
-  it('tem as 9 entradas esperadas, com Fluxos entre agentes e execuções', () => {
-    expect(ADMIN_NAV.map((i) => i.label)).toEqual(['Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API'])
+  it('mantém a ordem do menu e restringe Administradores a superusuários', () => {
+    expect(ADMIN_NAV.map((i) => i.label)).toEqual(['Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API', 'Administradores'])
+    expect(ADMIN_NAV.find((item) => item.to === '/admin/administradores')?.superuserOnly).toBe(true)
   })
 })
 

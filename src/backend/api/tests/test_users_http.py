@@ -78,3 +78,47 @@ class TestMe:
         reader.refresh_from_db()
         assert not reader.is_staff
         assert reader.email == "reader@blog.com"
+
+
+class TestAdministrators:
+    path = "/admin/administrators"
+    payload = {
+        "name": "  Editora  ",
+        "email": "EDITORA@example.com",
+        "password": STRONG_PASSWORD,
+        "repeat_password": STRONG_PASSWORD,
+    }
+
+    def test_requires_superuser_for_list_and_create(self, api, staff_api, reader_api):
+        for client, status in ((api, 401), (staff_api, 403), (reader_api, 403)):
+            assert client.get(self.path).status_code == status
+            assert client.post(self.path, self.payload).status_code == status
+        assert not User.objects.filter(email="editora@example.com").exists()
+
+    def test_create_and_list_staff_without_granting_superuser(self, api, api_as, user_factory, reader):
+        manager = user_factory(is_staff=True, is_superuser=True)
+        inactive = user_factory(is_staff=True, is_active=False)
+        client = api_as(manager)
+        res = client.post(self.path, {**self.payload, "is_superuser": True})
+        assert res.status_code == 201, res.content
+        created = res.json()
+        assert created["name"] == "Editora"
+        assert created["email"] == "editora@example.com"
+        assert created["is_staff"] is True and created["is_superuser"] is False
+        assert "password" not in created
+        assert api.post("/token/pair", {"email": created["email"], "password": STRONG_PASSWORD}).status_code == 200
+        listed = {row["id"]: row for row in client.get(self.path).json()}
+        assert set(listed) == {manager.pk, inactive.pk, created["id"]}
+        assert listed[inactive.pk]["is_active"] is False
+        assert client.get("/me").json()["is_superuser"] is True
+
+    def test_rejects_weak_and_duplicate_without_promoting_existing_user(self, api_as, user_factory, reader):
+        client = api_as(user_factory(is_staff=True, is_superuser=True))
+        weak = client.post(self.path, {**self.payload, "password": "123", "repeat_password": "123"})
+        assert weak.status_code == 422
+        assert weak.json()["code"] == "password_invalid"
+        duplicate = client.post(self.path, {**self.payload, "email": reader.email.upper()})
+        assert duplicate.status_code == 409
+        assert duplicate.json()["code"] == "email_conflict"
+        reader.refresh_from_db()
+        assert reader.is_staff is False

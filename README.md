@@ -90,6 +90,8 @@ docker exec -it -e RUN_MIGRATIONS=0 "$blog_api_container" /swarm-entrypoint.sh p
 
 Abra `/admin/login` e confirme que uma mídia de teste fica acessível por HTTPS. Configure backups do banco e do bucket antes de publicar conteúdo. Para atualizar, mantenha o nome da stack, publique novas tags e faça backup antes das migrações. Voltar à imagem anterior pode exigir restaurar o banco se o esquema tiver mudado de forma incompatível.
 
+No menu **Administradores**, o superusuário pode consultar as contas da equipe e cadastrar um administrador com e-mail e senha inicial. Essa conta pode usar o painel. O primeiro superusuário mantém a gestão dos acessos. O cadastro exige um e-mail novo e não muda as permissões de contas já existentes.
+
 ## Mídia (uploads)
 
 `POST /api/media` (staff, multipart `file`) valida a imagem pelo conteúdo (JPEG/PNG/WEBP/GIF; SVG é recusado), aplica a rotação do EXIF, remove metadados, reduz para `MEDIA_MAX_WIDTH` (2400 px) e salva como WebP em `uploads/AAAA/MM/<uuid>.webp`. Devolve a URL pública para colocar em `cover_image_url`/`photo_url` (GIF animado vira WebP estático, primeiro quadro). `GET /api/media` lista e `DELETE /api/media/{id}` remove (banco + storage). No admin, `MediaFile` e os campos "Enviar capa/foto" de Artigo e Depoimento usam o mesmo service.

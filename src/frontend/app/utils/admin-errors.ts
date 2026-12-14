@@ -22,6 +22,7 @@ interface NinjaIssue {
 /** Código estável do backend (README: "Erros da API e códigos estáveis") -> mensagem em pt-BR. */
 export const ERROR_CODE_MESSAGES: Record<string, string> = {
   staff_required: 'Esta área é restrita à equipe.',
+  superuser_required: 'Apenas superusuários podem gerenciar administradores.',
   slug_conflict: 'Este endereço (slug) já está em uso.',
   name_conflict: 'Já existe um registro com este nome.',
   email_conflict: 'Este e-mail já está cadastrado.',

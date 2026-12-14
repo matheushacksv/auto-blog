@@ -1,7 +1,7 @@
 from typing import Self
 
 from ninja import ModelSchema, Schema
-from pydantic import EmailStr, model_validator
+from pydantic import EmailStr, Field, model_validator
 
 from apps.users.models import User
 
@@ -18,6 +18,10 @@ class AuthorOut(ModelSchema):
         fields = ["id", "name"]
 
 
+class AdminUserOut(UserOut):
+    is_superuser: bool
+
+
 class CreateUser(Schema):
     email: EmailStr
     password: str
@@ -32,6 +36,13 @@ class CreateUser(Schema):
         if self.name is not None:
             self.name = self.name.strip() or None
         return self
+
+
+class CreateAdministrator(CreateUser):
+    email: EmailStr = Field(max_length=254)
+    name: str | None = Field(default=None, max_length=100)
+    password: str = Field(max_length=128)
+    repeat_password: str = Field(max_length=128)
 
 
 class UpdateUser(Schema):

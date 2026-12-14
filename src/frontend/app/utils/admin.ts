@@ -53,6 +53,7 @@ export interface AdminNavItem {
   label: string
   to: string
   icon: IconName
+  superuserOnly?: boolean
 }
 
 /** Menu do admin. Outras telas entram aqui; a ordem é a do menu. */
@@ -66,6 +67,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { label: 'Fluxos', to: '/admin/fluxos', icon: 'workflow' },
   { label: 'Execuções', to: '/admin/execucoes', icon: 'activity' },
   { label: 'Chaves de API', to: '/admin/chaves', icon: 'key-round' },
+  { label: 'Administradores', to: '/admin/administradores', icon: 'key-round', superuserOnly: true },
 ]
 
 /** Item ativo: o Painel só no caminho exato; os demais também em subpáginas (/admin/artigos/novo). */

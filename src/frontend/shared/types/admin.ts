@@ -6,6 +6,14 @@ export interface AdminUser {
   name: string | null
   is_staff?: boolean
   is_active?: boolean
+  is_superuser?: boolean
+}
+
+export interface Administrator extends AdminUser {
+  is_staff: true
+  is_active: boolean
+  is_superuser: boolean
+  joined_at: string
 }
 
 /** Resposta paginada do Django Ninja (PageNumberPagination). */

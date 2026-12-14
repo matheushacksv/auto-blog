@@ -11,7 +11,8 @@ useHead({
 const route = useRoute()
 const user = useState<AdminUser | null>('adminUser', () => null)
 const menuOpen = ref(false)
-const current = computed(() => ADMIN_NAV.find((i) => isNavActive(i, route.path)))
+const allowedNav = computed(() => ADMIN_NAV.filter(item => !item.superuserOnly || user.value?.is_superuser))
+const current = computed(() => allowedNav.value.find((i) => isNavActive(i, route.path)))
 const displayName = computed(() => user.value?.name || user.value?.email || '')
 
 // Trocar de tela fecha o menu móvel; Esc também.
@@ -46,7 +47,7 @@ onMounted(() => {
       <div id="admin-nav" class="side-body">
         <nav aria-label="Navegação do admin">
           <NuxtLink
-            v-for="item in ADMIN_NAV"
+            v-for="item in allowedNav"
             :key="item.to"
             :to="item.to"
             class="nav-link"

@@ -7,7 +7,8 @@ import AdminLayout from '~/layouts/admin.vue'
 import DefaultLayout from '~/layouts/default.vue'
 import LoginPage from '~/pages/admin/login.vue'
 import DashboardPage from '~/pages/admin/index.vue'
-import type { AdminSummary, AdminUser } from '~~/shared/types/admin'
+import AdministratorsPage from '~/pages/admin/administradores.vue'
+import type { Administrator, AdminSummary, AdminUser } from '~~/shared/types/admin'
 
 const staff: AdminUser = { id: 1, email: 'ana@ge.com', name: 'Ana Souza', is_staff: true }
 
@@ -17,6 +18,21 @@ let meResult: () => AdminUser = () => staff
 let summaryResult: () => AdminSummary = () => summary()
 let loggedOut = 0
 let lastLoginBody: unknown
+let administrators: Administrator[] = []
+let lastAdministratorBody: unknown
+
+registerEndpoint('/admin-api/admin/administrators', () => administrators)
+registerEndpoint('/admin-api/admin/administrators', {
+  method: 'POST',
+  handler: async (event) => {
+    const body = await readBody<{ name: string; email: string }>(event)
+    lastAdministratorBody = body
+    const row = { id: 3, name: body.name, email: body.email, is_staff: true as const, is_superuser: false, is_active: true, joined_at: '2026-12-14T12:00:00Z' }
+    administrators.push(row)
+    setResponseStatus(event, 201)
+    return row
+  },
+})
 
 registerEndpoint('/admin-api/auth/login', {
   method: 'POST',
@@ -73,6 +89,8 @@ beforeEach(() => {
   summaryResult = () => summary()
   loggedOut = 0
   lastLoginBody = undefined
+  administrators = []
+  lastAdministratorBody = undefined
 })
 
 describe('layout admin', () => {
@@ -98,6 +116,16 @@ describe('layout admin', () => {
     const active = w.findAll('nav a[aria-current="page"]')
     expect(active.map((a) => a.text())).toEqual(['Artigos'])
     expect(w.find('.topbar-title').text()).toBe('Artigos')
+  })
+
+  it('mostra Administradores só para superusuários', async () => {
+    useState('adminUser').value = { ...staff, is_superuser: true }
+    const w = await mountLayout('/admin/administradores')
+    expect(w.find('a[href="/admin/administradores"]').attributes('aria-current')).toBe('page')
+    useState('adminUser').value = staff
+    await flushPromises()
+    expect(w.find('a[href="/admin/administradores"]').exists()).toBe(false)
+    w.unmount()
   })
 
   it('Painel só ativo em /admin exato', async () => {
@@ -271,5 +299,28 @@ describe('painel', () => {
     await flushPromises()
     expect(w.find('[role="alert"]').exists()).toBe(false)
     expect(w.find('.stat').exists()).toBe(true)
+  })
+})
+
+
+describe('administradores', () => {
+  it('cadastra uma conta e atualiza a lista', async () => {
+    useState('adminUser').value = { ...staff, is_superuser: true }
+    const w = await mountSuspended(AdministratorsPage, { route: '/admin/administradores' })
+    await w.find('button').trigger('click')
+    const [name, email, password, confirm] = w.findAll('form input')
+    await name!.setValue('Editora')
+    await email!.setValue('editora@example.com')
+    await password!.setValue('Example-Password-123!')
+    await confirm!.setValue('diferente')
+    await w.find('form').trigger('submit')
+    expect(w.text()).toContain('As senhas precisam ser iguais.')
+    expect(lastAdministratorBody).toBeUndefined()
+    await confirm!.setValue('Example-Password-123!')
+    await w.find('form').trigger('submit')
+    await vi.waitFor(() => expect(w.text()).toContain('editora@example.com'))
+    expect(lastAdministratorBody).toMatchObject({ name: 'Editora', email: 'editora@example.com' })
+    expect(w.text()).not.toContain('Example-Password-123!')
+    w.unmount()
   })
 })

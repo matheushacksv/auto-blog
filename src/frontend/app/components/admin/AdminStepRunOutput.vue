@@ -67,6 +67,17 @@ const tokens = computed(() => (props.run.input_tokens || props.run.output_tokens
         <strong>{{ output.score ?? '–' }}</strong><span>/100</span>
         <span class="verdict" :class="{ ok: output.approved, bad: !output.approved }">{{ output.approved ? 'Aprovado' : 'Reprovado' }}</span>
       </p>
+      <template v-if="output.slop">
+        <p class="meta" data-testid="review-slop">
+          Nota da IA: {{ output.slop.llm_score ?? '–' }} · Penalidade por clichês: −{{ output.slop.penalty ?? 0 }} · Nota final: {{ output.score ?? '–' }}
+        </p>
+        <template v-if="output.slop.hits?.length">
+          <p class="issues-title">Clichês de IA</p>
+          <ul class="issues" data-testid="review-slop-hits">
+            <li v-for="(hit, i) in output.slop.hits" :key="i">{{ hit.phrase }} ({{ hit.count ?? 0 }}×)</li>
+          </ul>
+        </template>
+      </template>
       <p v-if="output.feedback" class="feedback">{{ output.feedback }}</p>
       <template v-if="output.issues?.length">
         <p class="issues-title">Pontos a corrigir</p>

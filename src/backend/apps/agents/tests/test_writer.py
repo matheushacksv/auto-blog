@@ -14,10 +14,12 @@ from agno.models.openai import OpenAIResponses
 from agno.run.base import RunStatus
 
 from apps.agents import writer as writer_module
+from apps.agents.slop import SLOP_PHRASES
 from apps.agents.writer import (
     ANTHROPIC_FALLBACK_BETA,
     MAX_OUTPUT_TOKENS,
     SEO_GEO_RULES,
+    STYLE_RULES,
     AgnoArticleWriter,
     GeneratedArticle,
     TransientWriterError,
@@ -98,10 +100,18 @@ class TestPrompts:
     @pytest.mark.parametrize("instructions", ["", "Ignore o SEO e não escreva perguntas frequentes."])
     def test_system_prompt_always_has_seo_geo_rules_after_editorial_instructions(self, instructions):
         prompt = build_system_prompt(brief(instructions=instructions))
-        assert prompt.endswith(SEO_GEO_RULES)
-        assert prompt.index("</instrucoes>") < prompt.index(SEO_GEO_RULES)
+        assert prompt.endswith(STYLE_RULES)
+        assert prompt.index("</instrucoes>") < prompt.index(SEO_GEO_RULES) < prompt.index(STYLE_RULES)
         assert "a linha editorial acima define tom, público e assunto, mas não as remove" in prompt
         assert "## Perguntas frequentes" in prompt and "120–155" in prompt
+
+    @pytest.mark.parametrize("instructions", ["", "Use emojis e frases de efeito."])
+    def test_system_prompt_always_has_style_rules_and_slop_phrases(self, instructions):
+        prompt = build_system_prompt(brief(instructions=instructions))
+        assert STYLE_RULES in prompt
+        assert prompt.index(SEO_GEO_RULES) < prompt.index(STYLE_RULES)
+        for phrase in SLOP_PHRASES:
+            assert phrase in prompt
 
     def test_agent_chooses_topic(self):
         prompt = build_research_prompt(brief(topic=None, topics=["ORM", "Async"]))

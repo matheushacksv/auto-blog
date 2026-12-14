@@ -174,6 +174,19 @@ export interface WorkflowArticleOutput {
   tags?: string[]
 }
 
+/** Clichê de IA detectado na revisão, com a contagem de ocorrências. */
+export interface WorkflowSlopHit {
+  phrase?: string
+  count?: number
+}
+
+/** Relatório de clichês gravado na etapa de revisão (`output.score` é a nota final). */
+export interface WorkflowSlop {
+  hits?: WorkflowSlopHit[]
+  penalty?: number
+  llm_score?: number
+}
+
 /** `StepRun.output` — os campos variam por kind. */
 export interface WorkflowStepOutput {
   notes?: string
@@ -185,6 +198,7 @@ export interface WorkflowStepOutput {
   approved?: boolean
   feedback?: string
   issues?: string[]
+  slop?: WorkflowSlop
   article_id?: number
   slug?: string
   status?: string

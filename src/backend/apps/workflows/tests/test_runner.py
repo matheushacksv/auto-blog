@@ -50,6 +50,7 @@ def test_review_prompt_weights_editorial_quality_and_seo_geo(agent_factory, fake
     assert call.brief.internal_links == INTERNAL_LINKS
     assert "precisão e clareza em 60%" in call.prompt
     assert "SEO/GEO em 40%" in call.prompt
+    assert "linguagem genérica de IA" in call.prompt
     for criterion in (
         "palavra-chave no título", "primeiro parágrafo", "H2", "120–155",
         "resposta direta na abertura", "subtítulos descritivos", "fontes citadas no texto",

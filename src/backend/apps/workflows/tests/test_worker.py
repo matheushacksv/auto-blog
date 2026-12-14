@@ -81,6 +81,37 @@ def test_rewrite_after_rejection_can_publish(staff, complete_workflow, fake_step
     assert run.context["last_review"]["approved"] is True
 
 
+def test_review_penalizes_slop_and_rejects_below_threshold(staff, complete_workflow, fake_step_runner, monkeypatch):
+    original_run = fake_step_runner.run
+
+    def run_with_slop(request):
+        result = original_run(request)
+        if request.kind in {"draft", "rewrite"}:
+            result.output["article"]["content"] += "\n\nNo mundo atual, vamos alavancar."
+        return result
+
+    monkeypatch.setattr(fake_step_runner, "run", run_with_slop)
+    fake_step_runner.scores = [85]
+    run = finish(create_run_service(staff, complete_workflow.pk))
+
+    first_review = run.steps.filter(kind="review").order_by("pk").first()
+    assert first_review.output["score"] == 77
+    assert first_review.output["approved"] is False
+    assert first_review.output["slop"]["llm_score"] == 85
+    assert first_review.output["slop"]["penalty"] == 8
+    assert {hit["phrase"] for hit in first_review.output["slop"]["hits"]} == {"no mundo atual", "alavancar"}
+    assert "Remova clichês de IA:" in first_review.output["issues"][-1]
+    assert "no mundo atual (1×)" in first_review.output["issues"][-1]
+
+    rewrite = next(
+        request for request in fake_step_runner.requests
+        if request.kind == "rewrite" and request.context.get("last_review")
+    )
+    assert any("Remova clichês de IA:" in issue for issue in rewrite.context["last_review"]["issues"])
+    assert not run.steps.filter(kind="publish").exists()
+    assert run.outcome == "review"
+
+
 def test_snapshot_survives_replacing_workflow_steps(staff, workflow_factory, category_factory):
     category = category_factory()
     workflow = workflow_factory(("draft",), category_id=category.pk, default_tags=["Original"])

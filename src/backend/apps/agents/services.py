@@ -13,6 +13,7 @@ from apps.agents.knowledge import apply_documents, prepare_documents, retrieve
 from apps.agents.models import GenerationJob, WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.seo import normalize_generated_article
+from apps.agents.slop import detect_slop
 from apps.agents.writer import ArticleWriter, WriterError, WriterResult, WritingBrief, get_writer
 from apps.articles.models import Article, Category
 from apps.articles.schemas import ArticleIn
@@ -312,6 +313,15 @@ def generated_article_author(*candidates):
 def _save_generated_article(job: GenerationJob, result: WriterResult) -> Article:
     agent = job.agent
     generated = normalize_generated_article(result.article)
+    hits = detect_slop(f"{generated.content}\n{generated.title}\n{generated.excerpt}")
+    if hits:
+        # GenerationJob não tem campo JSON de metadados; não criar migração só para isso.
+        logger.info(
+            "job %s slop: %s ocorrências (%s)",
+            job.pk,
+            sum(hit["count"] for hit in hits),
+            ", ".join(f"{hit['phrase']} ({hit['count']}×)" for hit in hits),
+        )
     publish = agent.publish_mode == WritingAgent.PublishMode.PUBLISH
     # Reaproveita o schema da API: mesmas normalizações/limites de um artigo escrito por humano.
     data = ArticleIn(

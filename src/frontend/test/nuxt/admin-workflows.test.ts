@@ -594,6 +594,31 @@ describe('execução do fluxo', () => {
     expect(w.find('.output').text()).toContain('Título genérico')
   })
 
+  it('painel de revisão exibe a penalidade e as frases de slop', async () => {
+    runDetail = detailWithSteps({
+      status: 'running',
+      current_step: 'revisao',
+      steps: [
+        stepRunFx({
+          id: 105,
+          step_key: 'revisao',
+          step_name: 'Revisão',
+          kind: 'review',
+          output: {
+            score: 74,
+            approved: false,
+            slop: { llm_score: 82, penalty: 8, hits: [{ phrase: 'no mundo atual', count: 2 }, { phrase: 'em suma', count: 1 }] },
+          },
+        }),
+      ],
+    })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('[data-testid="review-slop"]').exists()).toBe(true))
+    expect(w.find('[data-testid="review-slop"]').text()).toBe('Nota da IA: 82 · Penalidade por clichês: −8 · Nota final: 74')
+    const hits = w.find('[data-testid="review-slop-hits"]')
+    expect(hits.findAll('li').map((li) => li.text())).toEqual(['no mundo atual (2×)', 'em suma (1×)'])
+  })
+
   it('não atualiza sozinho quando a execução já terminou', async () => {
     runDetail = detailWithSteps({ status: 'succeeded', current_step: null, finished_at: '2026-12-11T12:05:00Z' })
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')

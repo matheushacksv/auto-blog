@@ -11,6 +11,7 @@ from apps.agents.models import WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, generated_article_author
 from apps.agents.seo import normalize_generated_article
+from apps.agents.slop import detect_slop, slop_penalty
 from apps.agents.writer import GeneratedArticle, WriterError
 from apps.articles.models import Article
 from apps.articles.schemas import ArticleIn
@@ -167,7 +168,23 @@ def _advance(run, step, attempt, result):
             output = {**output, "cover_image_url": media.url, "media_id": media.pk}
             context["cover_image_url"] = media.url
         case StepKind.REVIEW:
-            output = {**output, "approved": output["score"] >= step["config"].get("threshold", 80)}
+            article = context.get("article") or {}
+            hits = detect_slop(
+                f"{article.get('content', '')}\n{article.get('title', '')}\n{article.get('excerpt', '')}"
+            )
+            penalty = slop_penalty(hits)
+            llm_score = output["score"]
+            score = max(0, llm_score - penalty)
+            output = {**output, "score": score}
+            if hits:
+                issues = [
+                    *output.get("issues", []),
+                    "Remova clichês de IA: "
+                    + ", ".join(f"{hit['phrase']} ({hit['count']}×)" for hit in hits),
+                ]
+                output["issues"] = issues
+            output["approved"] = score >= step["config"].get("threshold", 80)
+            output["slop"] = {"hits": hits, "penalty": penalty, "llm_score": llm_score}
             context["last_review"] = {
                 **{key: output[key] for key in ("score", "approved", "feedback")},
                 "issues": output.get("issues", []),

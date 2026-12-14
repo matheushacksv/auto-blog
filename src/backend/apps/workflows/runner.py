@@ -148,6 +148,7 @@ class AgnoStepRunner:
             case StepKind.REVIEW:
                 prompt = (
                     "Avalie o artigo e dê nota inteira de 0 a 100 ponderando precisão e clareza em 60% e SEO/GEO em 40%. "
+                    "Na clareza, penalize linguagem genérica de IA, como clichês, frases de efeito vazias, emojis e excesso de travessões. "
                     "Em SEO/GEO, confira explicitamente: palavra-chave no título, no primeiro parágrafo e em ao menos um H2; "
                     "título com até 60 caracteres sempre que possível e meta_description com 120–155 caracteres; "
                     "resposta direta na abertura; subtítulos descritivos; fontes citadas no texto junto aos dados; "

@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 
 import pytest
@@ -363,6 +364,14 @@ class TestExecuteJob:
         assert job.article.meta_description == "a" * 155
         assert job.article.content == "## Abertura\n\nTexto."
         assert list(job.article.tags.values_list("name", flat=True)) == ["django", "ia"]
+
+    def test_individual_job_logs_slop_without_blocking_publication(self, job_factory, agent_factory, caplog):
+        writer = FakeWriter(content="## Abertura\n\nNo mundo atual, sinergia resolve.")
+        with caplog.at_level(logging.INFO, logger="apps.agents.services"):
+            job = self.run(job_factory(agent=agent_factory(publish_mode="publish")), writer)
+        assert job.status == S.SUCCEEDED and job.article.status == "published"
+        assert "no mundo atual" in caplog.text and "sinergia" in caplog.text
+        assert "2 ocorrências" in caplog.text
 
     def test_job_receives_published_internal_link_candidates(self, job_factory, article_factory, fake_writer):
         article_factory("Artigo publicado")

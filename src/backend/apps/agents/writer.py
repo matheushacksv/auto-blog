@@ -25,6 +25,7 @@ from django.utils.module_loading import import_string
 from pydantic import BaseModel, Field, ValidationError
 
 from apps.agents.knowledge import with_references
+from apps.agents.slop import SLOP_PHRASES
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,17 @@ Estas regras de formato valem sempre; a linha editorial acima define tom, públi
 - Termine com ## Perguntas frequentes contendo 3 a 5 perguntas. Cada pergunta deve ser um ### <pergunta?> seguido de uma resposta autossuficiente de 2–4 frases; preserve exatamente esse formato.
 - Antes do FAQ, inclua uma conclusão curta com os pontos-chave.
 - Tags: use termos de busca reais, minúsculos e sem #."""
+
+STYLE_RULES = f"""Regras fixas de estilo (anti "AI slop"):
+Estas regras valem sempre; a linha editorial acima define tom, público e assunto, mas não as remove.
+- Vá direto ao ponto. Nada de aberturas genéricas sobre "no mundo atual" ou "na era digital".
+- Não use as expressões desta lista: {", ".join(SLOP_PHRASES)}.
+- Prefira o concreto ao abstrato: exemplo real, número, nome, passo prático. Cada seção deve trazer algo que o leitor possa aplicar ou verificar.
+- Não termine parágrafos com frases de efeito vazias nem com perguntas retóricas.
+- A conclusão não repete o texto: traz o próximo passo prático.
+- Evite tríades automáticas ("rápido, eficiente e escalável") e o excesso de travessões.
+- Varie o tamanho das frases e use voz ativa.
+- Não use emojis."""
 
 
 # ---------- Contratos ----------
@@ -134,7 +146,8 @@ def build_system_prompt(brief: WritingBrief) -> str:
         "Regras gerais: seja factualmente preciso; não invente dados, citações ou estatísticas; "
         "quando algo for incerto, diga isso no texto; use Markdown com subtítulos (##), listas "
         "e blocos de código quando fizer sentido.\n\n"
-        f"{SEO_GEO_RULES}"
+        f"{SEO_GEO_RULES}\n\n"
+        f"{STYLE_RULES}"
     )
 
 

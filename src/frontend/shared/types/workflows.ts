@@ -305,3 +305,54 @@ export interface WorkflowRunInput {
   /** Força o alvo em um fluxo `refresh`. */
   article_id?: number
 }
+
+// ---------- Simulação (POST /workflows/simulate) ----------
+// Contrato: docs/editor-calendario-simulacao.md (B3).
+
+export type SimulationDecision = 'approve' | 'changes' | 'reject' | 'timeout'
+
+export interface SimulationScenario {
+  review_scores: number[]
+  approvals: SimulationDecision[]
+  has_cover: boolean
+  penalties: number
+}
+
+export interface SimulationRequest {
+  steps: WorkflowStepInput[]
+  mode: WorkflowMode
+  scenario: SimulationScenario
+}
+
+export interface SimulationVars {
+  score?: number
+  approved?: boolean
+  word_count?: number
+  has_cover?: boolean
+  iteration: number
+}
+
+export interface SimulationPathItem {
+  index: number
+  step_key: string
+  step_name: string
+  kind: WorkflowKind
+  visit: number
+  vars: SimulationVars
+  decision: string | null
+  /** `key` da próxima etapa ou `"end"`. */
+  next: string
+  reason: string
+}
+
+export type SimulationOutcome =
+  | 'published' | 'scheduled' | 'review' | 'draft' | 'nothing_to_refresh' | 'loop_limit'
+
+export interface SimulationResult {
+  valid: boolean
+  problems: WorkflowProblem[]
+  path: SimulationPathItem[]
+  outcome: SimulationOutcome
+  summary: string
+  warnings: string[]
+}

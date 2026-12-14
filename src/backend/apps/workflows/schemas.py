@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from ninja import ModelSchema, Schema
 from pydantic import Field, model_validator
@@ -73,6 +73,58 @@ class WorkflowIn(WorkflowPatch):
     steps: list[StepIn] = Field(default_factory=list)
 
 
+class ProblemOut(Schema):
+    code: str
+    step_key: str | None
+    message: str
+
+
+class SimulationScenario(Schema):
+    review_scores: list[Annotated[int, Field(ge=0, le=100)]] = Field(default_factory=lambda: [85], max_length=50)
+    approvals: list[Literal["approve", "changes", "reject", "timeout"]] = Field(
+        default_factory=lambda: ["approve"], max_length=50,
+    )
+    has_cover: bool = True
+    penalties: int = Field(default=0, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def defaults(self) -> Self:
+        self.review_scores = self.review_scores or [85]
+        self.approvals = self.approvals or ["approve"]
+        return self
+
+
+class SimulateIn(Schema):
+    steps: list[StepIn]
+    mode: Literal["new", "refresh"] = "new"
+    scenario: SimulationScenario = Field(default_factory=SimulationScenario)
+
+
+class SimulateSavedIn(Schema):
+    scenario: SimulationScenario = Field(default_factory=SimulationScenario)
+
+
+class SimulationStepOut(Schema):
+    index: int
+    step_key: str
+    step_name: str
+    kind: StepKind
+    visit: int
+    vars: dict
+    decision: str | None
+    next: str
+    reason: str
+
+
+class SimulationOut(Schema):
+    valid: bool
+    problems: list[ProblemOut]
+    path: list[SimulationStepOut]
+    outcome: Literal["published", "scheduled", "review", "draft", "nothing_to_refresh", "loop_limit"]
+    summary: str
+    warnings: list[str]
+
+
 class WorkflowRefOut(Schema):
     id: int
     name: str
@@ -135,12 +187,6 @@ class WorkflowRunOut(WorkflowRunListOut):
     @staticmethod
     def resolve_final_score(obj):
         return obj.context.get("last_review", {}).get("score")
-
-
-class ProblemOut(Schema):
-    code: str
-    step_key: str | None
-    message: str
 
 
 class WorkflowBaseOut(ModelSchema):

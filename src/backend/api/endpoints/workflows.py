@@ -6,6 +6,9 @@ from apps.workflows.schemas import (
     ApprovalIn,
     ReviewCountsOut,
     ReviewQueueOut,
+    SimulateIn,
+    SimulateSavedIn,
+    SimulationOut,
     StepKindOut,
     WorkflowIn,
     WorkflowListOut,
@@ -39,6 +42,19 @@ def list_step_kinds(request):
 @router.get("/workflows/templates", response=list[WorkflowTemplateOut])
 def list_templates(request):
     return services.list_templates_service(request.auth)
+
+
+@router.post("/workflows/simulate", response=SimulationOut)
+def simulate_workflow(request, data: SimulateIn):
+    """Simula um fluxo (inclusive não salvo) com um cenário. Sem LLM e sem gravar nada."""
+    return services.simulate_workflow_service(
+        request.auth, [step.model_dump() for step in data.steps], data.mode, data.scenario,
+    )
+
+
+@router.post("/workflows/{workflow_id}/simulate", response=SimulationOut)
+def simulate_saved_workflow(request, workflow_id: int, data: SimulateSavedIn):
+    return services.simulate_saved_workflow_service(request.auth, workflow_id, data.scenario)
 
 
 @router.get("/workflows/{workflow_id}", response=WorkflowOut)

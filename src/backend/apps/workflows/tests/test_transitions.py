@@ -41,3 +41,27 @@ def test_rejects_incompatible_conditions(var, op, value):
     with pytest.raises(InvalidData) as exc:
         validate_transitions([condition(var, op, value, "end")], set(), "steps.0.transitions")
     assert exc.value.code == "transition_condition_invalid"
+
+
+def test_pure_evaluator_and_visit_limit_shared_with_worker():
+    from apps.workflows.transitions import advance, context_values, evaluate_transitions, visit_limit_reached
+
+    transitions = [condition("score", ">=", 80, "publish"), {"when": None, "goto": "rewrite"}]
+    steps = [
+        {"position": 0, "key": "review", "transitions": transitions, "config": {}},
+        {"position": 1, "key": "rewrite", "transitions": [], "config": {"max_visits": 2}},
+        {"position": 2, "key": "publish", "transitions": [], "config": {}},
+    ]
+    context = {"visits": {}, "last_review": {"score": 62}}
+    assert context_values(context, 1) == {
+        "score": 62, "approved": None, "word_count": 0, "has_cover": False, "iteration": 1,
+    }
+    target, matched = evaluate_transitions(steps[0], context_values(context, 1))
+    assert target == "rewrite" and matched is transitions[1]
+    assert evaluate_transitions({"transitions": [transitions[0]]}, context_values(context, 1)) == (None, None)
+    assert advance(steps[0], steps, context, 1) == ("rewrite", False)
+    context["visits"]["rewrite"] = 2
+    assert visit_limit_reached("rewrite", steps, context["visits"])
+    assert advance(steps[0], steps, context, 1) == (None, True)
+    context["last_review"]["score"] = 90
+    assert advance(steps[0], steps, context, 1) == ("publish", False)

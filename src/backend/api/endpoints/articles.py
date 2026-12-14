@@ -4,7 +4,15 @@ from ninja.pagination import paginate
 from api.auth import optional_auth
 from api.pagination import StaffPageSizePagination
 from apps.articles import services
-from apps.articles.schemas import ArticleFilters, ArticleIn, ArticleListOut, ArticleOut, ArticlePatch
+from apps.articles.schemas import (
+    AnalyzeIn,
+    ArticleAnalysisOut,
+    ArticleFilters,
+    ArticleIn,
+    ArticleListOut,
+    ArticleOut,
+    ArticlePatch,
+)
 
 router = Router(tags=["Articles"])
 
@@ -18,6 +26,12 @@ def list_articles_endpoint(request, filters: Query[ArticleFilters]):
 @router.post("", response={201: ArticleOut})
 def create_article_endpoint(request, data: ArticleIn):
     return Status(201, services.create_article_service(request.auth, **data.model_dump()))
+
+
+@router.post("/analyze", response=ArticleAnalysisOut)
+def analyze_article_endpoint(request, data: AnalyzeIn):
+    """Análise de SEO, estrutura e clichês do texto do editor. Não grava nada (apenas staff)."""
+    return services.analyze_article_service(request.auth, **data.model_dump())
 
 
 @router.get("/{slug}", response=ArticleOut, auth=optional_auth)

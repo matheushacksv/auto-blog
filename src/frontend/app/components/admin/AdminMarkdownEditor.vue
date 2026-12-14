@@ -15,8 +15,8 @@ import { checkImageFile, MEDIA_ACCEPT } from '~/utils/media'
  * O botão de imagem envia o arquivo para /media e insere `![alt](url)` no cursor.
  */
 const props = withDefaults(
-  defineProps<{ modelValue: string; rows?: number; id?: string; invalid?: boolean }>(),
-  { rows: 22 },
+  defineProps<{ modelValue: string; rows?: number; id?: string; invalid?: boolean; preview?: boolean; tall?: boolean }>(),
+  { rows: 22, preview: true },
 )
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -26,6 +26,7 @@ const { aria } = useAdminField(props)
 const area = ref<HTMLTextAreaElement>()
 const file = ref<HTMLInputElement>()
 const tab = ref<'write' | 'preview'>('write')
+const showPreviewTab = computed(() => props.preview)
 const uploading = ref(false)
 const tabId = useId()
 
@@ -87,6 +88,22 @@ async function onImage(e: Event) {
   }
 }
 
+/** Seleciona um trecho do texto e leva o foco para a caixa (botão de clichê da análise). */
+function select(start: number, end: number) {
+  tab.value = 'write'
+  nextTick(() => {
+    const t = area.value
+    if (!t) return
+    t.focus()
+    t.setSelectionRange(start, end)
+    // Rola até a seleção: a caixa não tem API própria, então aproxima pela linha.
+    const line = t.value.slice(0, start).split('\n').length - 1
+    const lh = parseFloat(getComputedStyle(t).lineHeight) || 22
+    t.scrollTop = Math.max(0, line * lh - t.clientHeight / 3)
+  })
+}
+defineExpose({ select })
+
 function show(next: 'write' | 'preview') {
   tab.value = next
   if (next === 'write') nextTick(() => area.value?.focus())
@@ -99,7 +116,7 @@ function onTabKey(e: KeyboardEvent) {
 <template>
   <div class="md">
     <div class="bar">
-      <div class="tabs" role="tablist" aria-label="Modo do editor" @keydown="onTabKey">
+      <div v-if="showPreviewTab" class="tabs" role="tablist" aria-label="Modo do editor" @keydown="onTabKey">
         <button :id="`${tabId}-w`" type="button" role="tab" :aria-selected="tab === 'write'" :aria-controls="`${tabId}-wp`" :tabindex="tab === 'write' ? 0 : -1" @click="show('write')">Escrever</button>
         <button :id="`${tabId}-p`" type="button" role="tab" :aria-selected="tab === 'preview'" :aria-controls="`${tabId}-pp`" :tabindex="tab === 'preview' ? 0 : -1" @click="show('preview')">Pré-visualizar</button>
       </div>
@@ -120,6 +137,7 @@ function onTabKey(e: KeyboardEvent) {
         ref="area"
         v-bind="aria"
         class="a-control area"
+        :class="{ tall }"
         :rows="rows"
         :value="modelValue"
         spellcheck="true"
@@ -128,7 +146,7 @@ function onTabKey(e: KeyboardEvent) {
         @keydown="onKeydown"
       />
     </div>
-    <div v-if="tab === 'preview'" :id="`${tabId}-pp`" role="tabpanel" :aria-labelledby="`${tabId}-p`" class="preview">
+    <div v-if="showPreviewTab && tab === 'preview'" :id="`${tabId}-pp`" role="tabpanel" :aria-labelledby="`${tabId}-p`" class="preview">
       <ArticleBody v-if="modelValue.trim()" :html="rendered" />
       <p v-else class="none">Nada para pré-visualizar ainda.</p>
     </div>
@@ -150,6 +168,7 @@ function onTabKey(e: KeyboardEvent) {
 .tool:disabled { cursor: wait; opacity: 0.6; }
 .img-label { font-weight: 600; }
 .area { min-height: 320px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.6; resize: vertical; }
+.area.tall { min-height: 520px; }
 .preview { min-height: 320px; padding: 24px 28px; border: 1px solid var(--line); border-radius: var(--a-radius); background: var(--white); }
 .preview :deep(.prose) { max-width: 720px; }
 .none { color: var(--muted); }

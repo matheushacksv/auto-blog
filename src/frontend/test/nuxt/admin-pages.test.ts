@@ -115,9 +115,9 @@ describe('layout admin', () => {
     useState('adminUser').value = staff
     const w = await mountLayout('/admin')
     const links = w.findAll('nav a')
-    expect(links.map((a) => a.text())).toEqual(['Para revisar', 'Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API'])
+    expect(links.map((a) => a.text())).toEqual(['Para revisar', 'Calendário', 'Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API'])
     expect(links.map((a) => a.attributes('href'))).toEqual([
-      '/admin/revisao', '/admin', '/admin/artigos', '/admin/cases', '/admin/categorias', '/admin/midia', '/admin/agentes', '/admin/fluxos', '/admin/execucoes', '/admin/chaves',
+      '/admin/revisao', '/admin/calendario', '/admin', '/admin/artigos', '/admin/cases', '/admin/categorias', '/admin/midia', '/admin/agentes', '/admin/fluxos', '/admin/execucoes', '/admin/chaves',
     ])
     expect(w.find('.page').text()).toBe('conteúdo da página')
     expect(w.find('.blog-link').attributes('href')).toBe('/')

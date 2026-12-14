@@ -264,3 +264,18 @@ def delete_article_service(user, slug: str) -> None:
     tag_ids = list(article.tags.values_list("pk", flat=True))
     article.delete()
     _delete_orphan_tags(tag_ids)
+
+
+def analyze_article_service(user, **data) -> dict:
+    """Análise ao vivo do editor: determinística, sem LLM e sem gravar nada."""
+    from apps.articles.analysis import analyze_article
+
+    ensure_staff(user)
+
+    def published_slugs(slugs):
+        return set(
+            Article.objects.filter(slug__in=slugs, status=Article.Status.PUBLISHED, published_at__lte=timezone.now())
+            .values_list("slug", flat=True)
+        )
+
+    return analyze_article(**data, published_slugs=published_slugs)

@@ -9,7 +9,7 @@ import type { Agent } from '~~/shared/types/agents'
 import type { WorkflowStepKind, WorkflowStepRun } from '~~/shared/types/workflows'
 import {
   agentSummary, configSummary, diagramStepStatus, flowBranches, kindIcon,
-  latestStepRun, STEP_STATUS_LABEL, type DiagramStep,
+  edgeId, latestStepRun, STEP_STATUS_LABEL, visitsLabel, type DiagramHighlight, type DiagramStep,
 } from '~/utils/workflows'
 
 const props = withDefaults(
@@ -26,8 +26,10 @@ const props = withDefaults(
     errors?: Record<number, Record<string, string>>
     /** `step_key` -> problema vindo de `workflow.problems`. */
     problems?: Record<string, string>
+    /** Resultado de simulação: etapas visitadas e setas percorridas; o resto esmaece. */
+    highlight?: DiagramHighlight | null
   }>(),
-  { mode: 'edit', kinds: () => [], agents: () => [], selectedKey: null, currentStep: null, runStatus: '', stepRuns: () => ({}), errors: () => ({}), problems: () => ({}) },
+  { mode: 'edit', kinds: () => [], agents: () => [], selectedKey: null, currentStep: null, runStatus: '', stepRuns: () => ({}), errors: () => ({}), problems: () => ({}), highlight: null },
 )
 
 const emit = defineEmits<{
@@ -59,7 +61,7 @@ const routes = computed(() => {
 })
 
 const canvas = ref<HTMLElement>()
-const paths = ref<{ d: string; loop: boolean }[]>([])
+const paths = ref<{ d: string; loop: boolean; hit: boolean }[]>([])
 let observer: ResizeObserver | undefined
 
 // Os ramos saem da condição e chegam ao cartão real, mesmo após reordenação
@@ -71,7 +73,7 @@ function drawRoutes() {
   const lines: typeof paths.value = []
   routes.value.forEach(({ branches }, i) => {
     const labels = nodes[i]?.querySelectorAll('.branch')
-    branches.forEach(({ toIndex, loop }, b) => {
+    branches.forEach(({ toIndex, loop, fromKey, toKey }, b) => {
       if (toIndex === null || toIndex === i + 1) return
       const label = labels?.[b]?.getBoundingClientRect()
       const target = nodes[toIndex]?.querySelector('.card')?.getBoundingClientRect()
@@ -86,7 +88,7 @@ function drawRoutes() {
       const d = `M ${x} ${start} H ${lane - dir * 7} q ${dir * 7} 0 ${dir * 7} ${turn}
         V ${end - turn} q 0 ${turn} ${-dir * 7} ${turn} H ${x + dir * 2}
         m ${dir * 5} -4 l ${-dir * 5} 4 l ${dir * 5} 4`
-      lines.push({ d, loop })
+      lines.push({ d, loop, hit: edgeTaken(fromKey, toKey) })
     })
   })
   paths.value = lines
@@ -104,6 +106,7 @@ onMounted(() => {
   observeLayout()
 })
 watch(routes, observeLayout, { flush: 'post' })
+watch(() => props.highlight, drawRoutes, { flush: 'post' })
 onBeforeUnmount(() => observer?.disconnect())
 
 const agentLine = (step: DiagramStep): string => {
@@ -120,13 +123,15 @@ const statusOf = (step: DiagramStep) => {
 }
 const iterations = (step: DiagramStep) => latestStepRun(props.stepRuns[step.key])?.iteration ?? 0
 const stepErrors = (i: number) => Object.values(props.errors[i] ?? {})
+const edgeTaken = (from: string, to: string) => !!props.highlight?.edges.includes(edgeId(from, to))
+const visited = (step: DiagramStep) => props.highlight?.visits[step.key]
 const isProblem = (step: DiagramStep) => !!props.problems[step.key]
 </script>
 
 <template>
   <div ref="canvas" class="flow" :class="{ routed: paths.length }">
     <svg class="links" aria-hidden="true">
-      <path v-for="(path, i) in paths" :key="i" :d="path.d" :class="{ loop: path.loop }" />
+      <path v-for="(path, i) in paths" :key="i" :d="path.d" :class="{ loop: path.loop, hit: path.hit, dim: highlight && !path.hit }" />
     </svg>
     <div v-if="!steps.length" class="empty">
       <AppIcon name="workflow" :size="36" />
@@ -137,7 +142,12 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
     </div>
 
     <div v-for="(step, i) in steps" :key="i" class="block" :data-step="step.key">
-      <div class="node" :class="{ selected: selectedKey === step.key }">
+      <div
+        class="node"
+        :class="{ selected: selectedKey === step.key, visited: !!visited(step), dim: highlight && !visited(step) }"
+        :data-visits="visitsLabel(visited(step)) || undefined"
+      >
+        <span v-if="visited(step)" class="visit-badge" :title="`Visitas: ${visitsLabel(visited(step))}`">{{ visitsLabel(visited(step)) }}</span>
         <button
           type="button"
           class="card"
@@ -161,7 +171,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
 
         <div v-if="routes[i]?.branches.length" class="branches" aria-label="Condições da etapa">
           <button v-for="(branch, bi) in routes[i]?.branches" :key="bi" type="button"
-            class="branch" :class="{ loop: branch.loop, missing: branch.toIndex === null && branch.toKey !== 'end' }"
+            class="branch" :class="{ loop: branch.loop, missing: branch.toIndex === null && branch.toKey !== 'end', hit: edgeTaken(step.key, branch.toKey) }"
             :disabled="branch.toIndex === null" @click="emit('select', branch.toKey)">
             <AppIcon :name="branch.loop ? 'repeat' : branch.toKey === 'end' ? 'ban' : 'git-branch'" :size="14" />
             {{ branch.label }}
@@ -190,7 +200,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
       <!-- Conteúdo ligado ao cartão (editor/step output) entra aqui no mobile. -->
       <slot name="step-after" :step="step" :index="i" />
 
-      <div v-if="i < steps.length - 1 || (mode === 'edit' && step.kind !== 'publish')" class="connector" :class="{ connected: routes[i]?.connected }">
+      <div v-if="i < steps.length - 1 || (mode === 'edit' && step.kind !== 'publish')" class="connector" :class="{ connected: routes[i]?.connected, hit: !!steps[i + 1] && edgeTaken(step.key, steps[i + 1]!.key) }">
         <button v-if="mode === 'edit'" type="button" class="add" :aria-label="`Adicionar etapa depois de ${step.name}`" title="Adicionar etapa aqui" @click="emit('add', i + 1)">
           <AppIcon name="plus" :size="14" />
         </button>
@@ -210,6 +220,15 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
 }
 .links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; fill: none; stroke: var(--forest); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 .links .loop { stroke: #8250b2; }
+.links .hit { stroke-width: 3; }
+.links .dim { opacity: 0.25; }
+.node { position: relative; }
+.node.dim { opacity: 0.4; }
+.node.visited { border-color: var(--forest); box-shadow: 0 0 0 3px #28613633; }
+.visit-badge { position: absolute; top: -9px; right: 10px; z-index: 1; min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--forest); color: white; font-size: 12px; font-weight: 700; text-align: center; }
+.branch.hit { outline: 2px solid var(--forest); outline-offset: -2px; }
+.flow:has(.node.visited) .connector.connected:not(.hit) { opacity: 0.3; }
+.connector.hit::before { width: 4px; }
 .empty { display: grid; justify-items: center; gap: 16px; padding: 70px 0; color: var(--forest); text-align: center; }
 .block { max-width: 354px; margin: auto; }
 .node { scroll-margin-block: 16px 100px; background: var(--white); border: 1px solid #cdd8d0; border-radius: 12px; box-shadow: 0 2px 4px #1938200a; }

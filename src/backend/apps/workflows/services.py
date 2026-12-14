@@ -55,18 +55,26 @@ def _locked_workflow(user, workflow_id):
     return workflow
 
 
-def workflow_problems(workflow):
+def step_problems(steps):
+    """Problemas de agente em passos (dicts com key, kind e agent_id); mesmo formato do `problems` do workflow."""
     problems = [
-        {"code": "step_agent_required", "step_key": step.key, "message": "A etapa precisa de um agente."}
-        for step in workflow.steps.all()
-        if catalog.KINDS[step.kind][1] and step.agent_id is None
+        {"code": "step_agent_required", "step_key": step["key"], "message": "A etapa precisa de um agente."}
+        for step in steps
+        if catalog.KINDS[step["kind"]][1] and step["agent_id"] is None
     ]
     problems.extend(
-        {"code": "step_agent_not_allowed", "step_key": step.key, "message": "A etapa de aprovação não usa um agente."}
-        for step in workflow.steps.all()
-        if step.kind == StepKind.APPROVAL and step.agent_id is not None
+        {"code": "step_agent_not_allowed", "step_key": step["key"],
+         "message": "A etapa de aprovação não usa um agente."}
+        for step in steps
+        if step["kind"] == StepKind.APPROVAL and step["agent_id"] is not None
     )
     return problems
+
+
+def workflow_problems(workflow):
+    return step_problems(
+        [{"key": step.key, "kind": step.kind, "agent_id": step.agent_id} for step in workflow.steps.all()]
+    )
 
 
 def _valid_config(value, spec):
@@ -79,7 +87,7 @@ def _valid_config(value, spec):
     return isinstance(value, str) and (spec["name"] != "model" or bool(value.strip()))
 
 
-def _validate_steps(steps):
+def _validate_steps(steps, *, check_agents=True):
     if not 1 <= len(steps) <= 12:
         raise InvalidData("workflow requires between 1 and 12 steps", code="workflow_needs_steps", field="steps")
     keys = set()
@@ -92,18 +100,21 @@ def _validate_steps(steps):
             raise InvalidData("duplicate step key", code="step_key_duplicate", field=field)
         keys.add(key)
 
-    agents = WritingAgent.objects.in_bulk({step["agent_id"] for step in steps if step["agent_id"] is not None})
+    agents = (
+        WritingAgent.objects.in_bulk({step["agent_id"] for step in steps if step["agent_id"] is not None})
+        if check_agents else {}
+    )
     for index, step in enumerate(steps):
         _, needs_agent, _, fields, _ = catalog.KINDS[step["kind"]]
         agent_id = step["agent_id"]
         prefix = f"steps.{index}"
-        if step["kind"] == StepKind.APPROVAL and agent_id is not None:
+        if check_agents and step["kind"] == StepKind.APPROVAL and agent_id is not None:
             raise InvalidData(
                 "approval steps do not use an agent", code="step_agent_not_allowed", field=f"{prefix}.agent_id"
             )
-        if agent_id is None and needs_agent:
+        if check_agents and agent_id is None and needs_agent:
             raise InvalidData("a writing agent is required", code="step_agent_required", field=f"{prefix}.agent_id")
-        if agent_id is not None and agent_id not in agents:
+        if check_agents and agent_id is not None and agent_id not in agents:
             raise InvalidData("writing agent does not exist", code="step_agent_not_found", field=f"{prefix}.agent_id")
         config = step["config"]
         specs = {item["name"]: item for item in [*fields, catalog.MAX_VISITS]}
@@ -294,6 +305,24 @@ def retry_run_service(user, run_id):
 def run_category_id(run):
     category_id = run.workflow_defaults["category_id"]
     return category_id if Category.objects.filter(pk=category_id).exists() else None
+
+
+# ---------- Simulação ----------
+
+
+def simulate_workflow_service(user, steps, mode, scenario):
+    from apps.workflows.simulation import simulate
+
+    ensure_staff(user)
+    return simulate(steps, mode, scenario)
+
+
+def simulate_saved_workflow_service(user, workflow_id, scenario):
+    from apps.workflows.simulation import simulate
+
+    workflow = get_workflow_service(user, workflow_id)
+    steps = [_snapshot_step(step) for step in workflow.steps.all()]
+    return simulate(steps, workflow.mode, scenario)
 
 
 # ---------- Aprovação manual ----------

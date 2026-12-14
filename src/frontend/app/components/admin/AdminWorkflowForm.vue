@@ -15,6 +15,7 @@ import {
   workflowToForm, type WorkflowFormState, type WorkflowFormStep,
 } from '~/utils/workflows'
 import { formatDateTime } from '~/utils/admin'
+import type { DiagramHighlight } from '~/utils/workflows'
 
 const props = defineProps<{
   workflow?: WorkflowDetail | null
@@ -173,6 +174,17 @@ function removeStep(key: string) {
   }
 }
 
+// ---------- Simulação ----------
+
+const simOpen = ref(false)
+const highlight = ref<DiagramHighlight | null>(null)
+const simSteps = () => buildWorkflowPayload(form).steps
+function toggleSim() {
+  simOpen.value = !simOpen.value
+  if (!simOpen.value) highlight.value = null
+  else nextTick(() => side.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
+}
+
 // ---------- Alterações não salvas ----------
 
 const payloadSnapshot = () => JSON.stringify(buildWorkflowPayload(form))
@@ -298,6 +310,9 @@ const createdLabel = computed(() => {
         <header class="steps-head">
           <h2>Etapas <span class="count">{{ form.steps.length }}/12</span></h2>
           <button v-if="narrow || selectedStep" type="button" class="btn btn-ghost btn-sm" @click="showSettings">Configurações</button>
+          <button type="button" class="btn btn-ghost btn-sm" :aria-pressed="simOpen" :disabled="!form.steps.length" @click="toggleSim">
+            <AppIcon name="play" :size="15" /> Simular
+          </button>
           <button type="button" class="btn btn-sm" @click="openPicker(form.steps.length)">
             <AppIcon name="plus" :size="15" /> Adicionar etapa
           </button>
@@ -311,6 +326,7 @@ const createdLabel = computed(() => {
           :selected-key="selectedKey"
           :errors="stepErrors"
           :problems="problemMap"
+          :highlight="highlight"
           @select="selectStep"
           @add="openPicker"
           @move="moveStep"
@@ -336,6 +352,14 @@ const createdLabel = computed(() => {
       </section>
 
       <aside ref="side" :class="narrow ? 'mobile-settings' : 'side'">
+        <div v-if="simOpen" class="sim-wrap" :class="{ drawer: narrow }">
+          <AdminWorkflowSimulation
+            :steps="simSteps"
+            :mode="form.mode"
+            @highlight="highlight = $event"
+            @close="toggleSim"
+          />
+        </div>
         <AdminStepEditor
           v-if="!narrow && selectedStep"
           :step="selectedStep"
@@ -438,6 +462,8 @@ const createdLabel = computed(() => {
 </template>
 
 <style scoped>
+.sim-wrap { margin-bottom: 14px; }
+.sim-wrap.drawer { position: fixed; inset: auto 0 0 0; z-index: 40; max-height: 80dvh; overflow: auto; margin: 0; padding: 8px; background: var(--white); box-shadow: 0 -8px 24px #19382033; border-radius: 16px 16px 0 0; }
 .wf-form { display: grid; gap: 20px; min-width: 0; }
 .stack { display: grid; gap: 18px; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }

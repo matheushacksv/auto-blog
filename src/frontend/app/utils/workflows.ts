@@ -2,6 +2,9 @@
 import type { IconName } from './icons'
 import type {
   ApprovalActor,
+  SimulationDecision,
+  SimulationPathItem,
+  SimulationScenario,
   WorkflowCondition,
   WorkflowConfig,
   WorkflowConfigField,
@@ -539,6 +542,7 @@ export const OUTCOME_LABEL: Record<string, string> = {
   review: 'Em revisão',
   draft: 'Rascunho',
   nothing_to_refresh: 'Nada para atualizar',
+  loop_limit: 'Limite de passos atingido',
 }
 
 export const isWorkflowRunActive = (run: Pick<WorkflowRunListItem, 'status'>) => run.status === 'pending' || run.status === 'running'
@@ -656,3 +660,44 @@ export function describeWorkflowError(
       return { message: text || 'A execução falhou.' }
   }
 }
+
+// ---------- Simulação ----------
+
+export const DECISION_OPTIONS: { value: SimulationDecision; label: string }[] = [
+  { value: 'approve', label: 'Aprovar' },
+  { value: 'changes', label: 'Pedir ajustes' },
+  { value: 'reject', label: 'Rejeitar' },
+  { value: 'timeout', label: 'Expirar' },
+]
+
+export const defaultScenario = (): SimulationScenario => ({
+  review_scores: [85], approvals: ['approve'], has_cover: true, penalties: 0,
+})
+
+export const SCENARIO_PRESETS: { key: string; label: string; scores: number[] }[] = [
+  { key: 'all-approved', label: 'Tudo aprovado', scores: [90] },
+  { key: 'fixed', label: 'Reprovado e corrigido', scores: [62, 86] },
+  { key: 'always-failed', label: 'Sempre reprovado', scores: [50] },
+]
+
+/** Destaque do diagrama: visitas por etapa e arestas percorridas. */
+export interface DiagramHighlight {
+  /** `step_key` -> números das visitas. */
+  visits: Record<string, number[]>
+  /** Arestas `de→para` percorridas (`para` pode ser `end`). */
+  edges: string[]
+}
+
+export const edgeId = (from: string, to: string) => `${from}→${to}`
+
+export function highlightFromPath(path: SimulationPathItem[]): DiagramHighlight {
+  const visits: Record<string, number[]> = {}
+  const edges = new Set<string>()
+  for (const item of path) {
+    ;(visits[item.step_key] ??= []).push(item.visit)
+    edges.add(edgeId(item.step_key, item.next))
+  }
+  return { visits, edges: [...edges] }
+}
+
+export const visitsLabel = (visits: number[] | undefined) => (visits ?? []).join(',')

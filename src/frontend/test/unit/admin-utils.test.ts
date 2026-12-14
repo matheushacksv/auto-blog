@@ -53,7 +53,7 @@ describe('menu', () => {
     expect(isNavActive(item('/admin/artigos'), '/admin/artigos-x')).toBe(false)
   })
   it('mantém a ordem do menu e restringe Administradores a superusuários', () => {
-    expect(ADMIN_NAV.map((i) => i.label)).toEqual(['Para revisar', 'Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API', 'Administradores'])
+    expect(ADMIN_NAV.map((i) => i.label)).toEqual(['Para revisar', 'Calendário', 'Painel', 'Artigos', 'Cases', 'Categorias', 'Mídia', 'Agentes de IA', 'Fluxos', 'Execuções', 'Chaves de API', 'Administradores'])
     expect(ADMIN_NAV.find((item) => item.to === '/admin/administradores')?.superuserOnly).toBe(true)
   })
 })

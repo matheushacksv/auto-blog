@@ -26,7 +26,7 @@ from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepR
 from apps.workflows.refresh import apply_refresh
 from apps.workflows.runner import StepRequest, StepResult, StepRunner, get_runner
 from apps.workflows.services import Status, Trigger, enqueue_run, run_category_id
-from apps.workflows.transitions import next_step
+from apps.workflows.transitions import advance
 from core.exceptions import InvalidData, ServiceError
 from core.text import make_excerpt
 
@@ -180,12 +180,9 @@ def apply_approval_decision(run, step, attempt, now, *, action, decision, decide
     elif action == "changes":
         context["last_review"] = {"approved": False, "feedback": comment, "issues": [comment]}
 
-    target = next_step(step, run.workflow_steps, context, attempt.iteration)
-    if target is not None:
-        destination = next(item for item in run.workflow_steps if item["key"] == target)
-        if context["visits"].get(target, 0) >= destination["config"].get("max_visits", 3):
-            target = None
-            summary = f"{summary}. Limite de tentativas atingido."
+    target, limit_reached = advance(step, run.workflow_steps, context, attempt.iteration)
+    if limit_reached:
+        summary = f"{summary}. Limite de tentativas atingido."
 
     attempt.status = WorkflowStepRun.Status.SUCCEEDED
     attempt.output = output
@@ -409,11 +406,8 @@ def _advance(run, step, attempt, result):
 
     target = None
     if step["kind"] != StepKind.PUBLISH:
-        target = next_step(step, run.workflow_steps, context, attempt.iteration)
-    if target is not None:
-        destination = next(item for item in run.workflow_steps if item["key"] == target)
-        if context["visits"].get(target, 0) >= destination["config"].get("max_visits", 3):
-            target = None
+        target, limit_reached = advance(step, run.workflow_steps, context, attempt.iteration)
+        if limit_reached:
             summary = f"{summary}. Limite de tentativas atingido."
 
     attempt.status = WorkflowStepRun.Status.SUCCEEDED

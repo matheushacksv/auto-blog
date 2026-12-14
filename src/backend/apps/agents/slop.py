@@ -56,12 +56,19 @@ _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\(([^)]*)\)")
 _WHITESPACE = re.compile(r"\s+")
 _WORD = re.compile(r"\b\w+\b")
+_COMBINING = re.compile("[\u0300-\u036f]")
 
 
 def _normalize(text: str) -> str:
     decomposed = unicodedata.normalize("NFKD", text)
-    without_marks = "".join(char for char in decomposed if not unicodedata.combining(char))
+    without_marks = _COMBINING.sub("", decomposed)
     return _WHITESPACE.sub(" ", without_marks.casefold()).strip()
+
+
+_PATTERNS = tuple(
+    (phrase, _normalize(phrase), re.compile(rf"(?<!\w){re.escape(_normalize(phrase))}(?!\w)"))
+    for phrase in SLOP_PHRASES
+)
 
 
 def _strip_code_and_links(text: str) -> str:
@@ -77,8 +84,9 @@ def detect_slop(text: str) -> list[dict]:
     normalized = _normalize(cleaned)
 
     hits = []
-    for phrase in SLOP_PHRASES:
-        pattern = re.compile(rf"(?<!\w){re.escape(_normalize(phrase))}(?!\w)")
+    for phrase, needle, pattern in _PATTERNS:
+        if needle not in normalized:
+            continue
         count = len(pattern.findall(normalized))
         if count:
             hits.append({"phrase": phrase, "count": count})

@@ -7,6 +7,8 @@ import {
 } from '~/utils/admin-content'
 import { formatDateTime } from '~/utils/admin'
 import { sourceLinks } from '~/utils/article'
+import { counterTone, findPhrase } from '~/utils/analysis'
+import type { PanelTab } from '~/components/admin/AdminArticlePanel.vue'
 
 /**
  * Editor de artigo (criar e editar). Sem `article` cria; com `article` edita e envia só o que
@@ -47,6 +49,28 @@ const askDelete = ref(false)
 const { errors, clear, apply: applyError } = useFormErrors([
   'title', 'slug', 'excerpt', 'meta_description', 'cover_image_url', 'category_id', 'tags', 'status', 'published_at', 'content',
 ])
+
+// ---------- painel Prévia/Análise ----------
+// Abaixo de 1200 px o painel vira abas acima do editor (Escrever, Prévia e Análise).
+const narrow = useNarrowScreen(1200)
+const panelTab = ref<PanelTab>(narrow.value ? 'write' : 'preview')
+watch(narrow, (n) => {
+  if (n) panelTab.value = 'write'
+  else if (panelTab.value === 'write') panelTab.value = 'preview'
+})
+const showForm = computed(() => !narrow.value || panelTab.value === 'write')
+const editor = ref<{ select: (start: number, end: number) => void }>()
+async function selectPhrase(phrase: string) {
+  const at = findPhrase(form.content, phrase)
+  if (!at) return void toast.info('Esse trecho não está mais no texto.')
+  if (narrow.value) {
+    panelTab.value = 'write'
+    await nextTick()
+  }
+  editor.value?.select(at.start, at.end)
+}
+const titleTone = computed(() => counterTone(form.title.length, 30, 60))
+const metaTone = computed(() => counterTone(form.meta_description.length, 120, 155))
 
 const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(baseline.value))
 const { askLeave, stay, leave, allowLeave } = useUnsavedGuard(dirty)
@@ -194,12 +218,27 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </AdminPageHeader>
 
-    <div class="layout">
+    <div class="editor" :class="{ wide: !narrow }">
+      <div class="panel-wrap">
+        <AdminArticlePanel
+          v-model:tab="panelTab"
+          :title="form.title"
+          :excerpt="form.excerpt"
+          :meta-description="form.meta_description"
+          :content="form.content"
+          :tags="form.tags"
+          :slug="form.slug"
+          :include-write="narrow"
+          @select-phrase="selectPhrase"
+        />
+      </div>
+      <div v-show="showForm" class="layout">
       <div class="main-col">
         <AdminCard>
           <div class="stack">
             <AdminField label="Título" required :error="errors.title">
               <AdminInput v-model="form.title" :maxlength="200" @update:model-value="clear('title')" />
+              <span class="counter" :data-tone="titleTone" data-testid="title-counter">{{ form.title.length }}/60</span>
             </AdminField>
             <AdminField label="Endereço (slug)" :error="errors.slug" :hint="`Aparece como ${publicUrl}`">
               <AdminInput :model-value="form.slug" @update:model-value="onSlug" />
@@ -210,8 +249,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <AdminField label="Resumo" :error="errors.excerpt" :hint="`${form.excerpt.length}/300. Vazio: o blog gera a partir do texto.`">
               <AdminTextarea v-model="form.excerpt" :rows="3" :maxlength="300" @update:model-value="clear('excerpt')" />
             </AdminField>
-            <AdminField label="Descrição para o Google" :error="errors.meta_description" :hint="`${form.meta_description.length}/160. Vazio: usa o resumo.`">
+            <AdminField label="Descrição para o Google" :error="errors.meta_description" hint="Vazio: usa o resumo.">
               <AdminTextarea v-model="form.meta_description" :rows="2" :maxlength="160" @update:model-value="clear('meta_description')" />
+              <span class="counter" :data-tone="metaTone" data-testid="meta-counter">{{ form.meta_description.length }}/155</span>
             </AdminField>
             <div class="snippet" aria-label="Prévia no Google">
               <span class="s-url">{{ publicUrl }}</span>
@@ -223,7 +263,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
         <AdminCard title="Conteúdo">
           <AdminField label="Texto do artigo" required :error="errors.content">
-            <AdminMarkdownEditor v-model="form.content" @update:model-value="clear('content')" />
+            <AdminMarkdownEditor ref="editor" v-model="form.content" :preview="false" :rows="30" tall @update:model-value="clear('content')" />
           </AdminField>
         </AdminCard>
       </div>
@@ -287,6 +327,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </AdminField>
         </AdminCard>
       </aside>
+      </div>
     </div>
 
     <AdminConfirmDialog v-model:open="askDelete" title="Excluir artigo?" destructive confirm-label="Excluir" :loading="deleting" @confirm="remove">
@@ -299,7 +340,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </template>
 
 <style scoped>
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; margin-top: 20px; }
+.editor { display: grid; gap: 16px; margin-top: 20px; min-width: 0; }
+.editor.wide { grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); gap: 20px; align-items: start; }
+.panel-wrap { min-width: 0; }
+.editor.wide .panel-wrap { grid-column: 2; grid-row: 1; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.layout { display: grid; gap: 20px; min-width: 0; }
+.counter { align-self: flex-end; font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--muted); }
+.counter[data-tone='ok'] { color: #1f7a3a; }
+.counter[data-tone='warn'] { color: var(--a-warn); }
+.counter[data-tone='fail'] { color: var(--a-danger); }
 .main-col, .side-col, .stack { display: grid; gap: 20px; min-width: 0; }
 .stack { gap: 16px; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
@@ -324,5 +373,4 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .sugg { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { padding: 3px 10px; border: 1px solid #c9d0ca; border-radius: 999px; background: var(--white); font-size: 12.5px; color: var(--ink); }
 .chip:hover { background: var(--mint); }
-@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } }
 </style>

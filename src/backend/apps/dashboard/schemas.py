@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from ninja import Schema
 
@@ -69,3 +70,23 @@ class AdminSummaryOut(Schema):
     next_runs: list[NextRunOut]
     recent_jobs: list[RecentJobOut]
     credentials: list[CredentialStatusOut]
+
+
+class CalendarEventOut(Schema):
+    id: str
+    kind: Literal["published", "scheduled", "agent_run", "workflow_run", "waiting_approval"]
+    at: datetime
+    title: str
+    subtitle: str | None
+    status: str | None
+    link: str
+    projected: bool
+
+
+class CalendarOut(Schema):
+    events: list[CalendarEventOut]
+
+
+class CalendarFilters(Schema):
+    start: date
+    end: date

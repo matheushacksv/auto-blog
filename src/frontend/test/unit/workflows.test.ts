@@ -437,3 +437,15 @@ describe('erros de execução em português', () => {
     expect(describeWorkflowError('  ', null)).toBeNull()
   })
 })
+
+describe('highlightFromPath', () => {
+  it('agrupa visitas por etapa e deduplica as arestas', async () => {
+    const { highlightFromPath } = await import('../../app/utils/workflows')
+    const item = (step_key: string, visit: number, next: string) => ({
+      index: 0, step_key, step_name: step_key, kind: 'draft' as const, visit, vars: { iteration: visit }, decision: null, next, reason: '',
+    })
+    const h = highlightFromPath([item('a', 1, 'b'), item('b', 1, 'a'), item('a', 2, 'b'), item('b', 2, 'end')])
+    expect(h.visits).toEqual({ a: [1, 2], b: [1, 2] })
+    expect(h.edges.sort()).toEqual(['a→b', 'b→a', 'b→end'])
+  })
+})

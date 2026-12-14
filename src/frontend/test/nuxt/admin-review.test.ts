@@ -9,6 +9,7 @@ import type { ReviewPendingRefresh, ReviewQueue, ReviewQueueCounts, ReviewWaitin
 import type { WorkflowRunDetail } from '~~/shared/types/workflows'
 import { runDetailFx, stepRunFx, stepFx, workflowFx } from '../workflows-fixtures'
 import { byLabel } from './_admin'
+import { analysisFactory } from '../editor-fixtures'
 
 const NOW = Date.parse('2026-12-14T15:00:00Z')
 
@@ -88,6 +89,15 @@ let approvalCalls: { run: number; body: any }[] = []
 let patches: { slug: string; body: any }[] = []
 let refreshCalls: string[] = []
 let approvalError: ReturnType<typeof createError> | null = null
+
+const analyzeBodies: Record<string, unknown>[] = []
+registerEndpoint('/admin-api/articles/analyze', {
+  method: 'POST',
+  handler: async (event) => {
+    analyzeBodies.push((await readBody(event)) as Record<string, unknown>)
+    return analysisFactory({ score: 64 })
+  },
+})
 
 registerEndpoint('/admin-api/review-queue', () => {
   queueCalls++
@@ -333,6 +343,23 @@ describe('fila Para revisar', () => {
     const dialog = w.findAll('dialog').find((d) => d.text().includes('Arquivar este artigo?'))!
     await dialog.findAll('.buttons button').at(-1)!.trigger('click')
     await vi.waitFor(() => expect(patches).toEqual([{ slug: 'em-revisao', body: { status: 'archived' } }]))
+  })
+
+  it('painel de revisão mostra a análise ao lado do artigo e o clichê seleciona no editor', async () => {
+    analyzeBodies.length = 0
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(w.find('.analysis-wrap [data-testid="score"]').text()).toBe('64'), { timeout: 2000 })
+    await vi.waitFor(() => expect(analyzeBodies.at(-1)).toMatchObject({ title: 'Artigo da IA', excerpt: 'Resumo da IA.', meta_description: 'Meta da IA.' }), { timeout: 3000 })
+    expect(w.find('.analysis-wrap').findAll('[data-check]')).toHaveLength(3)
+    // Só a análise: a prévia continua no editor.
+    expect(w.find('.analysis-wrap [role="tab"]').exists()).toBe(false)
+    const area = byLabel(w, 'Conteúdo')
+    await area.setValue('Abertura. No mundo atual tudo muda.')
+    await w.find('.analysis-wrap .slop-btn').trigger('click')
+    await flushPromises()
+    const el = area.element as HTMLTextAreaElement
+    expect(el.value.slice(el.selectionStart, el.selectionEnd)).toBe('No mundo atual')
   })
 
   it('Revisar carrega artigo editável com prévia e Aprovar envia o artigo editado', async () => {

@@ -4,6 +4,7 @@ import type {
   ApprovalAction, ApprovalArticleInput, ApprovalInput, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
+import { findPhrase } from '~/utils/analysis'
 import { refreshReasonLabel } from '~/utils/search-console'
 import { formatDeadline, formatWaitingSince, originLabel } from '~/utils/review-queue'
 
@@ -94,6 +95,13 @@ async function openReview(run: ReviewWaitingRun) {
       if (reviewingId.value === run.run_id) loadingArticle.value = false
     }
   }
+}
+
+const reviewEditor = ref<{ select: (start: number, end: number) => void }>()
+function selectPhrase(phrase: string) {
+  const at = findPhrase(form.content, phrase)
+  if (!at) return void toast.info('Esse trecho não está mais no texto.')
+  reviewEditor.value?.select(at.start, at.end)
 }
 
 function closeReview() {
@@ -313,6 +321,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
             </template>
             <p class="panel-meta">{{ reviewingRun.workflow.name }} · {{ reviewingRun.step.name }}</p>
             <p v-if="loadingArticle" class="muted" role="status">Carregando artigo…</p>
+            <div class="review-grid">
             <form class="panel-form" novalidate @submit.prevent>
               <AdminField label="Título" required :error="errors.title">
                 <AdminInput v-model="form.title" :maxlength="200" @update:model-value="clear('title')" />
@@ -324,7 +333,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
                 <AdminTextarea v-model="form.meta_description" :rows="2" :maxlength="160" @update:model-value="clear('meta_description')" />
               </AdminField>
               <AdminField label="Conteúdo" required :error="errors.content">
-                <AdminMarkdownEditor v-model="form.content" @update:model-value="clear('content')" />
+                <AdminMarkdownEditor ref="reviewEditor" v-model="form.content" @update:model-value="clear('content')" />
               </AdminField>
               <AdminField label="Tags" :error="errors.tags" hint="Até 10. Enter ou vírgula adiciona.">
                 <AdminTagsInput v-model="form.tags" :max="10" placeholder="Digite uma tag" />
@@ -344,6 +353,19 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
                 </button>
               </div>
             </form>
+            <div class="analysis-wrap">
+              <AdminArticlePanel
+                tab="analysis"
+                :preview="false"
+                :title="form.title"
+                :excerpt="form.excerpt"
+                :meta-description="form.meta_description"
+                :content="form.content"
+                :tags="form.tags"
+                @select-phrase="selectPhrase"
+              />
+            </div>
+            </div>
           </AdminCard>
         </div>
       </section>
@@ -507,6 +529,12 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .empty-queue { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
 .review-panel { min-width: 0; scroll-margin-top: 14px; }
 .panel-meta { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.review-grid { display: grid; gap: 16px; min-width: 0; }
+.analysis-wrap { min-width: 0; }
+@media (min-width: 1200px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr) minmax(340px, 400px); align-items: start; }
+  .analysis-wrap { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+}
 .panel-form { display: grid; gap: 16px; min-width: 0; }
 .panel-form > * { min-width: 0; }
 .panel-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px; }

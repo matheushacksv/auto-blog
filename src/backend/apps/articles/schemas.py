@@ -205,3 +205,64 @@ class ArticleFilters(Schema):
     status: ArticleStatusFilter | None = Field(default=None, description="apenas staff")
     origin: ArticleOrigin | None = Field(default=None, description="human ou ai")
     ordering: ArticleOrdering = Field(default="-published_at", description="apenas estes campos são aceitos")
+
+
+# ---------- Análise (editor) ----------
+
+
+class AnalyzeIn(Schema):
+    """Mesmos limites do ArticleIn, mas aceita campos vazios: o editor analisa enquanto se digita."""
+
+    title: str = Field(default="", max_length=200)
+    excerpt: str = Field(default="", max_length=300)
+    meta_description: str = Field(default="", max_length=160)
+    content: str = ""
+    tags: list[str] = []
+    slug: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _validate(self) -> Self:
+        self.title = " ".join(self.title.split())
+        self.meta_description = " ".join(self.meta_description.split())
+        self.tags = _clean_tags(self.tags)
+        self.slug = _clean_slug(self.slug) if self.slug else None
+        return self
+
+
+class AnalysisCheckOut(Schema):
+    key: str
+    label: str
+    status: Literal["ok", "warn", "fail"]
+    detail: str
+    weight: int
+
+
+class SlopHitOut(Schema):
+    phrase: str
+    count: int
+
+
+class AnalysisSlopOut(Schema):
+    hits: list[SlopHitOut]
+    penalty: int
+
+
+class AnalysisFaqOut(Schema):
+    question: str
+
+
+class AnalysisLinksOut(Schema):
+    internal: int
+    external: int
+    broken_internal: list[str]
+
+
+class ArticleAnalysisOut(Schema):
+    score: int
+    word_count: int
+    reading_minutes: int
+    checks: list[AnalysisCheckOut]
+    slop: AnalysisSlopOut
+    focus_keyword: str | None
+    faq: list[AnalysisFaqOut]
+    links: AnalysisLinksOut

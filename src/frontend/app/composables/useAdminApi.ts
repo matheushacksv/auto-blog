@@ -21,6 +21,8 @@ export class AdminApiError extends Error {
 interface RequestOptions {
   body?: unknown
   query?: Record<string, string | number | boolean | null | undefined>
+  /** Permite cancelar a requisição (AbortController). */
+  signal?: AbortSignal
 }
 
 /** Remove chaves vazias da query para não mandar `?status=` ao Django. */
@@ -74,6 +76,7 @@ export function useAdminApi() {
         method: method as 'GET',
         body: opts.body as Record<string, unknown> | undefined,
         query: cleanQuery(opts.query),
+        signal: opts.signal,
       })
     } catch (e) {
       const err = e as { response?: { status: number }; statusCode?: number; data?: unknown }

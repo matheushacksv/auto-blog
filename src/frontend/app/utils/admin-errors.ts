@@ -77,6 +77,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   search_console_forbidden: 'O Search Console recusou o acesso. Adicione o client_email como usuário da propriedade com permissão Restrita e tente novamente.',
   search_console_not_configured: 'O Search Console ainda não foi configurado. Informe a propriedade e a service account em Chaves.',
   run_not_pending_refresh: 'Esta execução não tem mais uma atualização pendente.',
+  invalid_range: 'Intervalo inválido: o calendário aceita no máximo 62 dias.',
   article_not_refreshable: 'Este artigo não pode ser atualizado porque não está publicado.',
 }
 

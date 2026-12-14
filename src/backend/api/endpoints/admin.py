@@ -4,7 +4,7 @@ from apps.dashboard import services
 from apps.dashboard.schemas import AdminSummaryOut
 from apps.dashboard.usage import UsageFilters, admin_usage_service
 from apps.users import services as user_services
-from apps.users.schemas import AdminUserOut, CreateAdministrator
+from apps.users.schemas import AdminUserOut, CreateAdministrator, UpdateAdministrator
 
 router = Router(tags=["Admin"])
 
@@ -30,3 +30,8 @@ def create_administrator_endpoint(request, data: CreateAdministrator):
     return Status(201, user_services.create_administrator_service(
         request.auth, email=data.email, password=data.password, name=data.name,
     ))
+
+
+@router.patch("/administrators/{administrator_id}", response=AdminUserOut)
+def update_administrator_endpoint(request, administrator_id: int, data: UpdateAdministrator):
+    return user_services.update_administrator_service(request.auth, administrator_id, data.action)

@@ -23,6 +23,9 @@ interface NinjaIssue {
 export const ERROR_CODE_MESSAGES: Record<string, string> = {
   staff_required: 'Esta área é restrita à equipe.',
   superuser_required: 'Apenas superusuários podem gerenciar administradores.',
+  administrator_not_found: 'Administrador não encontrado.',
+  administrator_self_deactivate: 'Você não pode desativar a própria conta.',
+  administrator_inactive: 'Reative a conta antes de conceder o acesso de superusuário.',
   slug_conflict: 'Este endereço (slug) já está em uso.',
   name_conflict: 'Já existe um registro com este nome.',
   email_conflict: 'Este e-mail já está cadastrado.',

@@ -92,6 +92,8 @@ NINJA_JWT = {
     "ROTATE_REFRESH_TOKENS": True,
     "BLACKLIST_AFTER_ROTATION": True,
     "UPDATE_LAST_LOGIN": True,
+    "TOKEN_OBTAIN_PAIR_INPUT_SCHEMA": "api.auth.SessionTokenPairInput",
+    "TOKEN_OBTAIN_PAIR_REFRESH_INPUT_SCHEMA": "api.auth.SessionTokenRefreshInput",
 }
 
 DATABASES = {

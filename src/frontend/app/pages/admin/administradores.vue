@@ -31,6 +31,43 @@ const form = reactive({ name: '', email: '', password: '', repeat_password: '' }
 const fields = ref<Record<string, string>>({})
 const formError = ref('')
 
+type AccessAction = 'deactivate' | 'reactivate' | 'promote'
+const accessLabels = {
+  deactivate: { button: 'Desativar', title: 'Desativar administrador?', success: 'Administrador desativado.' },
+  reactivate: { button: 'Reativar', title: 'Reativar administrador?', success: 'Administrador reativado.' },
+  promote: { button: 'Tornar superusuário', title: 'Conceder acesso de superusuário?', success: 'Acesso de superusuário concedido.' },
+} satisfies Record<AccessAction, { button: string; title: string; success: string }>
+const pendingAction = ref<{ account: Administrator; action: AccessAction } | null>(null)
+const changingAccess = ref(false)
+const accessError = ref('')
+const accessDialog = computed({
+  get: () => pendingAction.value !== null,
+  set: (open) => { if (!open) pendingAction.value = null },
+})
+
+function confirmAccess(account: Administrator, action: AccessAction) {
+  accessError.value = ''
+  pendingAction.value = { account, action }
+}
+
+async function changeAccess() {
+  const pending = pendingAction.value
+  if (!pending || changingAccess.value) return
+  accessError.value = ''
+  changingAccess.value = true
+  try {
+    const { account, action } = pending
+    const updated = await api.patch<Administrator>(`/admin/administrators/${account.id}`, { action })
+    data.value = data.value?.map(row => row.id === updated.id ? updated : row)
+    pendingAction.value = null
+    toast.success(accessLabels[action].success)
+  } catch (err) {
+    accessError.value = err instanceof Error ? err.message : 'Não foi possível alterar o acesso.'
+  } finally {
+    changingAccess.value = false
+  }
+}
+
 function toggleForm(open: boolean) {
   showForm.value = open
   Object.assign(form, { name: '', email: '', password: '', repeat_password: '' })
@@ -81,16 +118,16 @@ async function createAdministrator() {
           <p v-if="formError && !Object.keys(fields).length" class="notice" role="alert">{{ formError }}</p>
           <div class="fields">
             <AdminField label="Nome" :error="fields.name">
-              <AdminInput ref="nameInput" v-model="form.name" maxlength="100" autocomplete="off" :disabled="saving" />
+              <AdminInput ref="nameInput" v-model="form.name" :maxlength="100" autocomplete="off" :disabled="saving" />
             </AdminField>
             <AdminField label="E-mail" required :error="fields.email">
-              <AdminInput v-model="form.email" type="email" maxlength="254" autocomplete="off" :disabled="saving" />
+              <AdminInput v-model="form.email" type="email" :maxlength="254" autocomplete="off" :disabled="saving" />
             </AdminField>
             <AdminField label="Senha inicial" required hint="Use pelo menos 8 caracteres e evite palavras comuns." :error="fields.password">
-              <AdminInput v-model="form.password" type="password" maxlength="128" autocomplete="new-password" :disabled="saving" />
+              <AdminInput v-model="form.password" type="password" :maxlength="128" autocomplete="new-password" :disabled="saving" />
             </AdminField>
             <AdminField label="Confirme a senha" required :error="fields.repeat_password">
-              <AdminInput v-model="form.repeat_password" type="password" maxlength="128" autocomplete="new-password" :disabled="saving" />
+              <AdminInput v-model="form.repeat_password" type="password" :maxlength="128" autocomplete="new-password" :disabled="saving" />
             </AdminField>
           </div>
           <div class="actions">
@@ -112,9 +149,43 @@ async function createAdministrator() {
             <AdminStatusBadge :status="row.is_active ? 'active' : 'inactive'" :label="row.is_active ? 'Ativo' : 'Inativo'" />
           </template>
           <template #cell-joined_at="{ row }">{{ formatDateTime(row.joined_at) }}</template>
+          <template #actions="{ row }">
+            <div v-if="row.id !== user?.id" class="row-actions" role="group" :aria-label="`Ações para ${row.email}`">
+              <button v-if="row.is_active && !row.is_superuser" class="btn btn-ghost btn-sm" type="button" @click="confirmAccess(row, 'promote')">
+                {{ accessLabels.promote.button }}
+              </button>
+              <button v-if="row.is_active" class="btn btn-ghost btn-sm" type="button" @click="confirmAccess(row, 'deactivate')">
+                {{ accessLabels.deactivate.button }}
+              </button>
+              <button v-else class="btn btn-ghost btn-sm" type="button" @click="confirmAccess(row, 'reactivate')">
+                {{ accessLabels.reactivate.button }}
+              </button>
+            </div>
+            <span v-else class="hint">Sua conta</span>
+          </template>
           <template #empty><AdminEmptyState title="Nenhum administrador cadastrado" icon="key-round" /></template>
         </AdminDataTable>
       </AdminCard>
+
+      <AdminConfirmDialog
+        v-model:open="accessDialog"
+        :title="pendingAction ? accessLabels[pendingAction.action].title : ''"
+        :confirm-label="pendingAction ? accessLabels[pendingAction.action].button : 'Confirmar'"
+        :destructive="pendingAction?.action !== 'reactivate'"
+        :loading="changingAccess"
+        @confirm="changeAccess"
+      >
+        <template v-if="pendingAction">
+          <p class="account-email"><strong>{{ pendingAction.account.email }}</strong></p>
+          <p v-if="pendingAction.action === 'deactivate'">A conta perde acesso ao painel e as sessões abertas são encerradas.</p>
+          <p v-else-if="pendingAction.action === 'reactivate'">
+            A conta pode entrar novamente com a senha cadastrada.
+            <template v-if="pendingAction.account.is_superuser">O acesso de superusuário será restaurado.</template>
+          </p>
+          <p v-else>A conta poderá gerenciar outros administradores. A pessoa precisa entrar novamente para usar esse acesso.</p>
+          <p v-if="accessError" class="notice" role="alert">{{ accessError }}</p>
+        </template>
+      </AdminConfirmDialog>
     </template>
   </div>
 </template>
@@ -125,7 +196,12 @@ async function createAdministrator() {
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px 16px; }
 .fields :deep(.a-control) { min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.row-actions { display: flex; justify-content: flex-end; gap: 4px; }
+.account-email { overflow-wrap: anywhere; }
 .hint { margin: 0; color: var(--muted); font-size: 13px; }
 .notice { margin: 0; padding: 12px 16px; color: var(--a-danger); background: var(--a-danger-bg); }
 .create-form .notice { padding: 8px 12px; border-radius: var(--radius); }
+@media (max-width: 760px) {
+  .row-actions { flex-direction: column; align-items: flex-end; }
+}
 </style>

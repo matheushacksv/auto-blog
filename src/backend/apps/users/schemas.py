@@ -1,4 +1,4 @@
-from typing import Self
+from typing import Literal, Self
 
 from ninja import ModelSchema, Schema
 from pydantic import EmailStr, Field, model_validator
@@ -43,6 +43,10 @@ class CreateAdministrator(CreateUser):
     name: str | None = Field(default=None, max_length=100)
     password: str = Field(max_length=128)
     repeat_password: str = Field(max_length=128)
+
+
+class UpdateAdministrator(Schema):
+    action: Literal["deactivate", "reactivate", "promote"]
 
 
 class UpdateUser(Schema):

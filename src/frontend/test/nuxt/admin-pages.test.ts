@@ -20,6 +20,7 @@ let loggedOut = 0
 let lastLoginBody: unknown
 let administrators: Administrator[] = []
 let lastAdministratorBody: unknown
+let accessActions: string[] = []
 
 registerEndpoint('/admin-api/admin/administrators', () => administrators)
 registerEndpoint('/admin-api/admin/administrators', {
@@ -31,6 +32,17 @@ registerEndpoint('/admin-api/admin/administrators', {
     administrators.push(row)
     setResponseStatus(event, 201)
     return row
+  },
+})
+registerEndpoint('/admin-api/admin/administrators/3', {
+  method: 'PATCH',
+  handler: async (event) => {
+    const { action } = await readBody<{ action: string }>(event)
+    accessActions.push(action)
+    const account = administrators.find(row => row.id === 3)!
+    if (action === 'promote') account.is_superuser = true
+    else account.is_active = action === 'reactivate'
+    return account
   },
 })
 
@@ -91,6 +103,7 @@ beforeEach(() => {
   lastLoginBody = undefined
   administrators = []
   lastAdministratorBody = undefined
+  accessActions = []
 })
 
 describe('layout admin', () => {
@@ -321,6 +334,30 @@ describe('administradores', () => {
     await vi.waitFor(() => expect(w.text()).toContain('editora@example.com'))
     expect(lastAdministratorBody).toMatchObject({ name: 'Editora', email: 'editora@example.com' })
     expect(w.text()).not.toContain('Example-Password-123!')
+    w.unmount()
+  })
+
+  it('confirma desativação, reativação e promoção sem mostrar ações para a própria conta', async () => {
+    useState('adminUser').value = { ...staff, is_superuser: true }
+    administrators = [
+      { ...staff, is_staff: true, is_superuser: true, is_active: true, joined_at: '2026-12-14T12:00:00Z' },
+      { id: 3, name: 'Editora', email: 'editora@example.com', is_staff: true, is_superuser: false, is_active: true, joined_at: '2026-12-14T12:00:00Z' },
+    ]
+    const w = await mountSuspended(AdministratorsPage, { route: '/admin/administradores' })
+    await vi.waitFor(() => expect(w.text()).toContain('Sua conta'))
+    for (const [action, label] of [
+      ['deactivate', 'Desativar'], ['reactivate', 'Reativar'], ['promote', 'Tornar superusuário'],
+    ]) {
+      await w.findAll('td button').find(button => button.text() === label)!.trigger('click')
+      expect(w.find('dialog').text()).toContain('editora@example.com')
+      expect(accessActions).not.toContain(action)
+      await w.findAll('dialog button').at(-1)!.trigger('click')
+      await vi.waitFor(() => {
+        expect(accessActions).toContain(action)
+        expect(w.findAll('td button').some(button => button.text() === label)).toBe(false)
+      })
+    }
+    expect(w.findAll('tbody tr').at(-1)!.text()).toContain('Superusuário')
     w.unmount()
   })
 })

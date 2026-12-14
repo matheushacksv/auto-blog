@@ -122,3 +122,52 @@ class TestAdministrators:
         assert duplicate.json()["code"] == "email_conflict"
         reader.refresh_from_db()
         assert reader.is_staff is False
+
+    def test_deactivate_and_reactivate_require_a_new_login(self, api, api_as, user_factory):
+        manager = api_as(user_factory(is_staff=True, is_superuser=True))
+        account = user_factory(is_staff=True)
+        login = {"email": account.email, "password": STRONG_PASSWORD}
+        tokens = api.post("/token/pair", login).json()
+        old_access = {"HTTP_AUTHORIZATION": f"Bearer {tokens['access']}"}
+        # A rotated refresh token must be revoked too.
+        refresh = api.post("/token/refresh", {"refresh": tokens["refresh"]}).json()["refresh"]
+        path = f"{self.path}/{account.pk}"
+
+        response = manager.patch(path, {"action": "deactivate"})
+        assert response.status_code == 200, response.content
+        assert response.json()["is_active"] is False
+        assert response.json()["deactivate_at"]
+        assert api.get("/me", **old_access).status_code == 401
+        assert api.post("/token/refresh", {"refresh": refresh}).status_code == 401
+        assert api.post("/token/pair", login).status_code == 401
+
+        response = manager.patch(path, {"action": "reactivate"})
+        assert response.status_code == 200, response.content
+        assert response.json()["is_active"] is True and response.json()["deactivate_at"] is None
+        assert api.get("/me", **old_access).status_code == 401
+        assert api.post("/token/refresh", {"refresh": refresh}).status_code == 401
+        new_tokens = api.post("/token/pair", login).json()
+        assert api.get("/me", HTTP_AUTHORIZATION=f"Bearer {new_tokens['access']}").status_code == 200
+        assert api.post("/token/refresh", {"refresh": new_tokens["refresh"]}).status_code == 200
+
+    def test_promotion_requires_superuser_and_takes_effect_on_new_login(self, api, api_as, user_factory, staff_api, reader):
+        manager_user = user_factory(is_staff=True, is_superuser=True)
+        manager = api_as(manager_user)
+        account = user_factory(is_staff=True)
+        inactive = user_factory(is_staff=True, is_active=False)
+        login = {"email": account.email, "password": STRONG_PASSWORD}
+        old = api.post("/token/pair", login).json()
+        path = f"{self.path}/{account.pk}"
+
+        assert staff_api.patch(path, {"action": "promote"}).status_code == 403
+        assert manager.patch(f"{self.path}/{reader.pk}", {"action": "promote"}).status_code == 404
+        assert manager.patch(f"{self.path}/{inactive.pk}", {"action": "promote"}).status_code == 409
+        assert manager.patch(f"{self.path}/{manager_user.pk}", {"action": "deactivate"}).status_code == 409
+        assert manager.patch(path, {"action": "remove-superuser"}).status_code == 422
+
+        res = manager.patch(path, {"action": "promote"})
+        assert res.status_code == 200 and res.json()["is_superuser"] is True
+        assert api.get(self.path, HTTP_AUTHORIZATION=f"Bearer {old['access']}").status_code == 401
+        assert api.post("/token/refresh", {"refresh": old["refresh"]}).status_code == 401
+        new = api.post("/token/pair", login).json()
+        assert api.get(self.path, HTTP_AUTHORIZATION=f"Bearer {new['access']}").status_code == 200

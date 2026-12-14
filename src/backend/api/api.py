@@ -1,13 +1,13 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
 from ninja_extra import ControllerBase, NinjaExtraAPI, api_controller
 from ninja_extra.permissions import AllowAny
-from ninja_jwt.authentication import JWTAuth
 from ninja_jwt.controller import (
     TokenBlackListController,
     TokenObtainPairController,
     TokenVerificationController,
 )
 
+from api.auth import SessionJWTAuth
 from api.endpoints.admin import router as admin_router
 from api.endpoints.agents import router as agents_router
 from api.endpoints.articles import router as articles_router
@@ -19,7 +19,7 @@ from api.endpoints.user import router as user_router
 from api.endpoints.workflows import router as workflows_router
 from core.exceptions import InvalidData, ServiceError
 
-api = NinjaExtraAPI(title="GE Blog API", version="0.0.1", auth=JWTAuth())
+api = NinjaExtraAPI(title="GE Blog API", version="0.0.1", auth=SessionJWTAuth())
 
 
 @api_controller("/token", permissions=[AllowAny], tags=["token"], auth=None)

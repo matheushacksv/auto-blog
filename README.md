@@ -90,7 +90,7 @@ docker exec -it -e RUN_MIGRATIONS=0 "$blog_api_container" /swarm-entrypoint.sh p
 
 Abra `/admin/login` e confirme que uma mídia de teste fica acessível por HTTPS. Configure backups do banco e do bucket antes de publicar conteúdo. Para atualizar, mantenha o nome da stack, publique novas tags e faça backup antes das migrações. Voltar à imagem anterior pode exigir restaurar o banco se o esquema tiver mudado de forma incompatível.
 
-No menu **Administradores**, o superusuário pode consultar as contas da equipe e cadastrar um administrador com e-mail e senha inicial. Essa conta pode usar o painel. O primeiro superusuário mantém a gestão dos acessos. O cadastro exige um e-mail novo e não muda as permissões de contas já existentes.
+No menu **Administradores**, superusuários podem listar e cadastrar contas da equipe, desativar ou reativar outros administradores e promover contas ativas a superusuário. O cadastro exige um e-mail novo. A desativação e a promoção encerram as sessões anteriores da conta. Um superusuário não pode desativar a própria conta pelo painel.
 
 ## Mídia (uploads)
 

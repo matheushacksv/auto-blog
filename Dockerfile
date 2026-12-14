@@ -37,6 +37,7 @@ WORKDIR /app/src/backend
 COPY --from=builder --chown=app:app /app/.venv /app/.venv
 COPY --from=builder --chown=app:app /app/src/backend /app/src/backend
 COPY --chmod=755 docker/entrypoint.sh /entrypoint.sh
+COPY --chmod=755 docker/swarm-entrypoint.sh /swarm-entrypoint.sh
 
 USER app
 EXPOSE 8000

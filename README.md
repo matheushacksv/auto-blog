@@ -26,6 +26,70 @@ Docs: http://localhost:8000/api/docs · Blog: http://localhost:3000
 
 > `ALLOWED_HOSTS` precisa incluir `api`: o Nuxt chama o Django pela rede do compose (`http://api:8000`).
 
+## Produção no OHenriquecedor
+
+Use `docker-compose.prod.yml` como arquivo independente no Docker Swarm. A stack `ge-blog` usa PostgreSQL 17 com pgvector e volume local no nó `OHenriquecedor`. Django, worker e banco ficam na rede privada. Somente o Nuxt entra na rede `OHenriquecedorNet` do Traefik.
+
+O GitHub Actions publica as imagens no GHCR com o SHA do commit e atualiza a stack a cada push na `main`. O workflow também pode ser executado manualmente na `main`. Após o deploy, ele verifica `https://blog.grupoenriquecedor.com.br/api/categories`.
+
+O manager usa `/opt/ge-blog/deploy.env` para o domínio e o bucket. A chave `BLOG_DEPLOY_SSH_KEY` fica nos secrets do repositório, e `BLOG_DEPLOY_KNOWN_HOSTS` fixa a chave pública do servidor. No servidor, a chave de CI executa somente `/opt/ge-blog/deploy`, instalado a partir de `docker/deploy-ohenriquecedor.sh`.
+
+### Preparação e deploy manual
+
+1. Crie o DNS do blog. Copie o bloco de produção de `src/backend/.env.example` para `src/backend/.env` no servidor. Descomente as variáveis e defina `BLOG_DOMAIN` com o hostname, sem `https://`.
+2. Crie o bucket ge-blog-media no MinIO existente. Permita leitura pública dos objetos do bucket. Use uma credencial exclusiva para listar o bucket e ler, gravar e excluir seus objetos. Os documentos do RAG ficam no PostgreSQL.
+3. Na raiz do projeto, autentique-se no registry e publique as duas imagens Linux amd64. Substitua TAG por uma versão nova e preencha `BLOG_API_IMAGE` e `BLOG_WEB_IMAGE` em `src/backend/.env`.
+
+```bash
+docker buildx build --platform linux/amd64 --target runtime --tag ghcr.io/matheushacksv/auto-blog-api:TAG --push .
+docker buildx build --platform linux/amd64 --target runtime --tag ghcr.io/matheushacksv/auto-blog-web:TAG --push src/frontend
+```
+
+### Secrets no manager
+
+Execute uma vez no OHenriquecedor. Guarde uma cópia segura dos valores para restaurar o banco e acessar as chaves de IA após uma recuperação.
+
+```bash
+openssl rand -hex 48 | docker secret create ge_blog_django_secret_key -
+openssl rand -base64 32 | tr '+/' '-_' | docker secret create ge_blog_credentials_encryption_key -
+openssl rand -hex 32 | docker secret create ge_blog_postgres_password -
+
+read -rs -p 'Chave de acesso do bucket: ' blog_access_key
+printf '\n'
+printf '%s' "$blog_access_key" | docker secret create ge_blog_s3_access_key -
+unset blog_access_key
+
+read -rs -p 'Chave secreta do bucket: ' blog_secret_key
+printf '\n'
+printf '%s' "$blog_secret_key" | docker secret create ge_blog_s3_secret_key -
+unset blog_secret_key
+```
+
+### Subir e verificar
+
+No manager, na raiz da cópia do projeto, carregue as variáveis de produção. Para imagens privadas, autentique-se no registry antes de fazer o deploy.
+
+```bash
+set -a
+. ./src/backend/.env
+set +a
+docker stack config -c docker-compose.prod.yml
+docker stack deploy --with-registry-auth -c docker-compose.prod.yml ge-blog
+docker stack services ge-blog
+docker service logs --tail 50 ge-blog_api
+docker service logs --tail 50 ge-blog_worker
+curl --fail --show-error "https://$BLOG_DOMAIN/api/categories"
+```
+
+A API aplica as migrações antes de iniciar. O worker aguarda as migrações da própria versão. Para criar o primeiro administrador após a API subir, execute:
+
+```bash
+blog_api_container=$(docker ps -q --filter label=com.docker.swarm.service.name=ge-blog_api)
+docker exec -it -e RUN_MIGRATIONS=0 "$blog_api_container" /swarm-entrypoint.sh python manage.py createsuperuser
+```
+
+Abra `/admin/login` e confirme que uma mídia de teste fica acessível por HTTPS. Configure backups do banco e do bucket antes de publicar conteúdo. Para atualizar, mantenha o nome da stack, publique novas tags e faça backup antes das migrações. Voltar à imagem anterior pode exigir restaurar o banco se o esquema tiver mudado de forma incompatível.
+
 ## Mídia (uploads)
 
 `POST /api/media` (staff, multipart `file`) valida a imagem pelo conteúdo (JPEG/PNG/WEBP/GIF; SVG é recusado), aplica a rotação do EXIF, remove metadados, reduz para `MEDIA_MAX_WIDTH` (2400 px) e salva como WebP em `uploads/AAAA/MM/<uuid>.webp`. Devolve a URL pública para colocar em `cover_image_url`/`photo_url` (GIF animado vira WebP estático, primeiro quadro). `GET /api/media` lista e `DELETE /api/media/{id}` remove (banco + storage). No admin, `MediaFile` e os campos "Enviar capa/foto" de Artigo e Depoimento usam o mesmo service.

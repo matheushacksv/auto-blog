@@ -1,0 +1,164 @@
+version: "3.8"
+
+x-backend-env: &backend-env
+  DEBUG: "False"
+  ALLOWED_HOSTS: "api,localhost,127.0.0.1,${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
+  CSRF_TRUSTED_ORIGINS: "https://${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
+  POSTGRES_DB: blog
+  POSTGRES_USER: blog
+  POSTGRES_HOST: db
+  POSTGRES_PORT: "5432"
+  S3_BUCKET: "${BLOG_MEDIA_BUCKET:?Defina BLOG_MEDIA_BUCKET}"
+  S3_ENDPOINT_URL: "${BLOG_MEDIA_ENDPOINT:?Defina BLOG_MEDIA_ENDPOINT}"
+  S3_PUBLIC_URL: "${BLOG_MEDIA_PUBLIC_URL:?Defina BLOG_MEDIA_PUBLIC_URL}"
+  S3_REGION: us-east-1
+
+x-backend-secrets: &backend-secrets
+  - django_secret_key
+  - credentials_encryption_key
+  - postgres_password
+  - s3_access_key
+  - s3_secret_key
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-restart: &restart
+  condition: any
+  delay: 5s
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: blog
+      POSTGRES_USER: blog
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "blog", "-d", "blog"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    logging: *logging
+    deploy:
+      replicas: 1
+      placement:
+        constraints: ["node.hostname == OHenriquecedor"]
+      resources:
+        limits: {cpus: "1.0", memory: 1G}
+        reservations: {memory: 256M}
+      restart_policy: *restart
+
+  api:
+    image: "${BLOG_API_IMAGE:?Defina BLOG_API_IMAGE}"
+    entrypoint: ["/swarm-entrypoint.sh"]
+    command: ["gunicorn", "core.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "90", "--access-logfile", "-"]
+    environment: *backend-env
+    secrets: *backend-secrets
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/categories', timeout=5).close()"]
+      interval: 20s
+      timeout: 8s
+      retries: 3
+      start_period: 90s
+    logging: *logging
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+        failure_action: pause
+        monitor: 120s
+      resources:
+        limits: {cpus: "1.0", memory: 768M}
+        reservations: {memory: 192M}
+      restart_policy: *restart
+
+  worker:
+    image: "${BLOG_API_IMAGE:?Defina BLOG_API_IMAGE}"
+    entrypoint: ["/swarm-entrypoint.sh"]
+    command: ["python", "manage.py", "run_agents"]
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "0"
+    secrets: *backend-secrets
+    networks: [private]
+    stop_grace_period: 3m
+    logging: *logging
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+        failure_action: pause
+      resources:
+        limits: {cpus: "1.0", memory: 768M}
+        reservations: {memory: 128M}
+      restart_policy: *restart
+
+  web:
+    image: "${BLOG_WEB_IMAGE:?Defina BLOG_WEB_IMAGE}"
+    environment:
+      NUXT_API_BASE: http://api:8000
+      NUXT_PUBLIC_BLOG_URL: "https://${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
+    networks: [private, traefik]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/admin/login', {signal: AbortSignal.timeout(5000)}).then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 20s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+    deploy:
+      replicas: 1
+      update_config:
+        order: start-first
+        failure_action: pause
+        monitor: 60s
+      resources:
+        limits: {cpus: "1.0", memory: 512M}
+        reservations: {memory: 128M}
+      restart_policy: *restart
+      labels:
+        traefik.enable: "true"
+        traefik.docker.network: OHenriquecedorNet
+        traefik.http.routers.ge-blog.rule: "Host(`${BLOG_DOMAIN:?Defina BLOG_DOMAIN}`)"
+        traefik.http.routers.ge-blog.entrypoints: websecure
+        traefik.http.routers.ge-blog.tls.certresolver: letsencryptresolver
+        traefik.http.routers.ge-blog.service: ge-blog
+        traefik.http.services.ge-blog.loadbalancer.server.port: "3000"
+
+networks:
+  private:
+    driver: overlay
+  traefik:
+    external: true
+    name: OHenriquecedorNet
+
+volumes:
+  pgdata:
+
+secrets:
+  django_secret_key:
+    external: true
+    name: ge_blog_django_secret_key
+  credentials_encryption_key:
+    external: true
+    name: ge_blog_credentials_encryption_key
+  postgres_password:
+    external: true
+    name: ge_blog_postgres_password
+  s3_access_key:
+    external: true
+    name: ge_blog_s3_access_key
+  s3_secret_key:
+    external: true
+    name: ge_blog_s3_secret_key

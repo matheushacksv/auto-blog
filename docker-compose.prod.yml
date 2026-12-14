@@ -2,7 +2,7 @@ version: "3.8"
 
 x-backend-env: &backend-env
   DEBUG: "False"
-  ALLOWED_HOSTS: "api,localhost,127.0.0.1,${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
+  ALLOWED_HOSTS: "ge-blog-api,localhost,127.0.0.1,${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
   CSRF_TRUSTED_ORIGINS: "https://${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
   POSTGRES_DB: blog
   POSTGRES_USER: blog
@@ -64,7 +64,9 @@ services:
     command: ["gunicorn", "core.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "90", "--access-logfile", "-"]
     environment: *backend-env
     secrets: *backend-secrets
-    networks: [private]
+    networks:
+      private:
+        aliases: [ge-blog-api]
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/categories', timeout=5).close()"]
       interval: 20s
@@ -111,7 +113,7 @@ services:
   web:
     image: "${BLOG_WEB_IMAGE:?Defina BLOG_WEB_IMAGE}"
     environment:
-      NUXT_API_BASE: http://api:8000
+      NUXT_API_BASE: http://ge-blog-api:8000
       NUXT_PUBLIC_BLOG_URL: "https://${BLOG_DOMAIN:?Defina BLOG_DOMAIN}"
     networks: [private, traefik]
     healthcheck:

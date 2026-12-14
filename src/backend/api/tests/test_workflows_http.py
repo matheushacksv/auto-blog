@@ -27,7 +27,7 @@ def test_catalog_and_templates(staff_api):
     assert approval_fields["on_timeout"]["options"] == ["approve", "review"]
     assert kinds["review"]["config_fields"][0]["default"] == 80
     assert kinds["draft"]["config_fields"][0]["default"] is None
-    complete, simple, human = staff_api.get("/workflows/templates").json()
+    complete, simple, human, refresh = staff_api.get("/workflows/templates").json()
     assert (complete["name"], simple["name"], human["name"]) == (
         "Fluxo completo", "Rascunho revisado", "Revisado por humano",
     )

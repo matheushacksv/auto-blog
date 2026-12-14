@@ -17,8 +17,13 @@ class StepKind(models.TextChoices):
 
 
 class Workflow(models.Model):
+    class Mode(models.TextChoices):
+        NEW = "new", "Criar artigos novos"
+        REFRESH = "refresh", "Atualizar artigos existentes"
+
     name = models.CharField(max_length=100)
     description = models.CharField(max_length=300, blank=True)
+    mode = models.CharField(max_length=10, choices=Mode, default=Mode.NEW)
     is_active = models.BooleanField(default=True)
     topics = models.JSONField(default=list, blank=True)
     category = models.ForeignKey("articles.Category", on_delete=models.SET_NULL, null=True, blank=True)
@@ -59,18 +64,22 @@ class WorkflowRun(models.Model):
         SCHEDULED = "scheduled", "Agendado"
         REVIEW = "review", "Revisão"
         DRAFT = "draft", "Rascunho"
+        NOTHING_TO_REFRESH = "nothing_to_refresh", "Nada para atualizar"
 
     workflow = models.ForeignKey(Workflow, on_delete=models.CASCADE, related_name="runs")
     trigger = models.CharField(max_length=10, choices=GenerationJob.Trigger, default=GenerationJob.Trigger.MANUAL)
     topic = models.CharField(max_length=300, blank=True)
     scheduled_for = models.DateTimeField()
     status = models.CharField(max_length=10, choices=GenerationJob.Status, default=GenerationJob.Status.PENDING)
-    outcome = models.CharField(max_length=10, choices=Outcome, null=True, blank=True)
+    outcome = models.CharField(max_length=20, choices=Outcome, null=True, blank=True)
     current_step = models.CharField(max_length=40, null=True, blank=True)
     context = models.JSONField(default=dict, blank=True)
     workflow_steps = models.JSONField(default=list)
     workflow_defaults = models.JSONField(default=dict)
     article = models.ForeignKey("articles.Article", on_delete=models.SET_NULL, null=True, blank=True)
+    target_article = models.ForeignKey(
+        "articles.Article", on_delete=models.SET_NULL, null=True, blank=True, related_name="refresh_runs"
+    )
     error = models.TextField(blank=True)
     error_code = models.CharField(max_length=60, blank=True)
     input_tokens = models.PositiveIntegerField(default=0)

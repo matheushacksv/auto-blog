@@ -67,9 +67,9 @@ def templates():
             "instructions": instructions, "config": config or {}, "transitions": transitions or [],
         }
 
-    def template(key, name, description, steps):
+    def template(key, name, description, steps, **workflow):
         return {"key": key, "name": name, "description": description, "workflow": {
-            "name": name, "description": description, "steps": steps,
+            "name": name, "description": description, "steps": steps, **workflow,
         }}
 
     research = step("pesquisa", "research", "Pesquisar")
@@ -116,5 +116,26 @@ def templates():
             "revisado-por-humano", "Revisado por humano",
             "Pesquisa, escrita, revisão com reescrita, aprovação manual e publicação.",
             [research, draft, review_human, rewrite, approval, publish],
+        ),
+        template(
+            "atualizar-artigos-em-queda", "Atualizar artigos em queda",
+            "Toda segunda, escolhe um artigo publicado que perdeu tráfego no Google e o atualiza.",
+            [
+                research,
+                step(
+                    "atualizacao", "draft", "Atualizar artigo",
+                    instructions="Atualize o artigo existente conforme o motivo e as buscas informados.",
+                ),
+                step("revisao", "review", "Revisar", config={"threshold": 80}, transitions=[
+                    {"when": {"var": "score", "op": ">=", "value": 80}, "goto": "publicar"},
+                    {"when": None, "goto": "reescrita"},
+                ]),
+                step(
+                    "reescrita", "rewrite", "Reescrever", instructions="Corrija o artigo conforme o feedback.",
+                    config={"max_visits": 2}, transitions=[{"when": None, "goto": "revisao"}],
+                ),
+                publish,
+            ],
+            mode="refresh", cron_expression="0 6 * * 1",
         ),
     ]

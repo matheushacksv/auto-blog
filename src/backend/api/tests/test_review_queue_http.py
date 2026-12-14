@@ -32,11 +32,12 @@ def test_review_queue_is_empty_by_default(staff_api):
     assert response.json() == {
         "waiting_runs": [],
         "review_articles": [],
-        "counts": {"waiting_runs": 0, "review_articles": 0, "total": 0},
+        "pending_refreshes": [],
+        "counts": {"waiting_runs": 0, "review_articles": 0, "pending_refreshes": 0, "total": 0},
     }
     count = staff_api.get("/review-queue/count")
     assert count.status_code == 200
-    assert count.json() == {"waiting_runs": 0, "review_articles": 0, "total": 0}
+    assert count.json() == {"waiting_runs": 0, "review_articles": 0, "pending_refreshes": 0, "total": 0}
 
 
 def test_review_queue_lists_waiting_runs_and_review_articles(staff_api, staff, agent_factory, article_factory, fake_step_runner):
@@ -81,7 +82,7 @@ def test_review_queue_lists_waiting_runs_and_review_articles(staff_api, staff, a
     response = staff_api.get("/review-queue")
     assert response.status_code == 200
     data = response.json()
-    assert data["counts"] == {"waiting_runs": 1, "review_articles": 2, "total": 3}
+    assert data["counts"] == {"waiting_runs": 1, "review_articles": 2, "pending_refreshes": 0, "total": 3}
 
     waiting = data["waiting_runs"][0]
     assert waiting["run_id"] == run.id
@@ -110,12 +111,12 @@ def test_review_queue_lists_waiting_runs_and_review_articles(staff_api, staff, a
     assert second["workflow_run_id"] is None and second["last_review"] is None
 
     count = staff_api.get("/review-queue/count")
-    assert count.json() == {"waiting_runs": 1, "review_articles": 2, "total": 3}
+    assert count.json() == {"waiting_runs": 1, "review_articles": 2, "pending_refreshes": 0, "total": 3}
 
     rejected = staff_api.post(f"/workflows/runs/{run.id}/approval", {"action": "reject"})
     assert rejected.status_code == 200, rejected.content
     assert staff_api.get("/review-queue/count").json() == {
-        "waiting_runs": 0, "review_articles": 2, "total": 2,
+        "waiting_runs": 0, "review_articles": 2, "pending_refreshes": 0, "total": 2,
     }
 
 

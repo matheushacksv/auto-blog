@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.workflows",
     "apps.testimonials",
     "apps.media",
+    "apps.search_console",
 ]
 
 AUTH_USER_MODEL = "users.User"
@@ -199,3 +200,9 @@ CREDENTIALS_ENCRYPTION_KEY = config("CREDENTIALS_ENCRYPTION_KEY", default="")
 # Uploads de mídia (apps.media)
 MEDIA_MAX_UPLOAD_MB = config("MEDIA_MAX_UPLOAD_MB", cast=int, default=10)
 MEDIA_MAX_WIDTH = config("MEDIA_MAX_WIDTH", cast=int, default=2400)
+
+
+# Search Console (apps.search_console)
+SEARCH_CONSOLE_CLIENT = config("SEARCH_CONSOLE_CLIENT", default="apps.search_console.client.GoogleSearchConsoleClient")
+# Domínio público do blog: só as páginas dele entram nos dados do Search Console.
+BLOG_URL = config("BLOG_URL", default="http://localhost:3000")

@@ -22,6 +22,7 @@ from apps.agents.writer import (
     web_search_tool,
 )
 from apps.workflows.models import StepKind
+from apps.workflows.refresh import build_refresh_prompt
 
 
 class ResearchOutput(BaseModel):
@@ -45,6 +46,7 @@ class StepRequest:
     agent: WritingAgent | None = None
     avoid_titles: list[str] = field(default_factory=list)
     internal_links: list[dict[str, str]] = field(default_factory=list, repr=False)
+    topic_opportunities: list[dict] = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -112,7 +114,7 @@ class AgnoStepRunner:
             language=agent.language, provider=agent.provider, model=agent.model, effort=agent.effort,
             api_key=request.api_key, topic=request.topic, use_web_search=agent.use_web_search,
             target_words=request.config.get("target_words", agent.target_words), avoid_titles=request.avoid_titles,
-            internal_links=request.internal_links,
+            internal_links=request.internal_links, topic_opportunities=request.topic_opportunities,
         )
         writer = AgnoArticleWriter()
         prior_runs = []
@@ -127,6 +129,9 @@ class AgnoStepRunner:
                     topic = request.topic or "um tema dentro da sua linha editorial"
                     prompt = f"Reúna notas factuais para um artigo sobre {topic}. Indique as incertezas."
                 schema, key, summary = ResearchOutput, None, "Pesquisa concluída"
+            case StepKind.DRAFT if context.get("refresh"):
+                prompt = build_refresh_prompt(brief, context)
+                schema, key, summary = GeneratedArticle, "article", "Artigo atualizado"
             case StepKind.DRAFT:
                 prompt = build_writing_prompt(brief, context.get("research_notes"))
                 schema, key, summary = GeneratedArticle, "article", "Rascunho criado"

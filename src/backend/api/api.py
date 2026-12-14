@@ -13,6 +13,7 @@ from api.endpoints.agents import router as agents_router
 from api.endpoints.articles import router as articles_router
 from api.endpoints.credentials import router as credentials_router
 from api.endpoints.media import router as media_router
+from api.endpoints.search_console import router as search_console_router
 from api.endpoints.testimonials import router as testimonials_router
 from api.endpoints.taxonomy import router as taxonomy_router
 from api.endpoints.user import router as user_router
@@ -42,6 +43,7 @@ api.add_router("/", taxonomy_router)
 api.add_router("/", agents_router)
 api.add_router("/", credentials_router)
 api.add_router("/", workflows_router)
+api.add_router("/search-console", search_console_router)
 
 
 @api.exception_handler(ServiceError)

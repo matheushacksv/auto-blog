@@ -14,6 +14,7 @@ class TestimonialAdminForm(UrlUploadForm):
 @admin.register(Testimonial)
 class TestimonialAdmin(UrlUploadAdminMixin, admin.ModelAdmin):
     form = TestimonialAdminForm
+    exclude = ["embedding"]
     list_display = ["customer_name", "company", "status", "position", "published_at"]
     list_filter = ["status"]
     list_editable = ["position"]

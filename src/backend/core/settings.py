@@ -173,6 +173,7 @@ CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", cast=Csv(), default="")
 # Alterar este valor exige uma nova migration.
 
 EMBEDDING_DIMENSIONS = config("EMBEDDING_DIMENSIONS", cast=int, default=1536)
+EMBEDDING_EMBEDDER = config("EMBEDDING_EMBEDDER", default="apps.articles.embeddings.OpenAIEmbedder")
 
 
 # Email

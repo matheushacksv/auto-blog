@@ -3,6 +3,7 @@ from django.db.models import Count, F, Q, QuerySet
 from django.utils import timezone
 from pgvector.django import CosineDistance
 
+from apps.articles.embeddings import embed_query
 from apps.articles.models import Article, Category, Tag
 from core.exceptions import Conflict, InvalidData, NotFound
 from core.permissions import ensure_staff
@@ -98,14 +99,21 @@ _ORDERINGS = {
 }
 
 
-def internal_link_candidates(limit: int = 20) -> list[dict[str, str]]:
-    """Artigos públicos mais recentes no formato usado pelos briefs de escrita."""
-    articles = (
-        Article.objects.filter(status=Article.Status.PUBLISHED, published_at__lte=timezone.now())
-        .order_by("-published_at", "-created_at", "-pk")
-        .values("title", "slug")[:limit]
-    )
-    return [{"title": article["title"], "url": f"/artigos/{article['slug']}"} for article in articles]
+def internal_link_candidates(limit: int = 20, topic: str | None = None) -> list[dict[str, str]]:
+    """Candidatos públicos por similaridade quando possível; caso contrário, os mais recentes."""
+    articles = Article.objects.filter(status=Article.Status.PUBLISHED, published_at__lte=timezone.now())
+    if topic:
+        indexed = articles.filter(embedding__isnull=False)
+        if indexed.exists():
+            vector = embed_query(topic)
+            if vector is not None:
+                articles = indexed.order_by(CosineDistance("embedding", vector))[:limit]
+                return [
+                    {"title": article.title, "url": f"/artigos/{article.slug}"}
+                    for article in articles
+                ]
+    recent = articles.order_by("-published_at", "-created_at", "-pk").values("title", "slug")[:limit]
+    return [{"title": article["title"], "url": f"/artigos/{article['slug']}"} for article in recent]
 
 
 def list_articles_service(

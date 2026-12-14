@@ -238,3 +238,109 @@ def test_recurring_workflow_avoids_recent_titles_and_schedules_once(
     assert (run.trigger, run.topic, run.scheduled_for) == ("recurring", "Python", workflow.next_run_at)
     workflow.refresh_from_db()
     assert workflow.next_run_at > now and run_workflow_tick(now=now) == 0
+
+
+def _start_review(staff, workflow_factory, *, content="Texto sem clichês.", experience=None):
+    workflow = workflow_factory(("review",))
+    run = create_run_service(staff, workflow.pk, topic="Django")
+    run.context = {
+        "visits": {},
+        "article": {
+            "title": "Artigo em revisão",
+            "excerpt": "Resumo.",
+            "meta_description": "Descrição.",
+            "content": content,
+            "tags": ["Django"],
+        },
+        "experience": experience or [],
+    }
+    run.save()
+    return run
+
+
+def test_review_combines_penalties_and_applies_zero_floor(
+    staff, workflow_factory, fake_step_runner, monkeypatch,
+):
+    run = _start_review(
+        staff,
+        workflow_factory,
+        content="No mundo atual, vamos alavancar.",
+        experience=[{"company": "Empresa", "highlight": "+20%"}],
+    )
+    claims = [f"Afirmação {index}" for index in range(6)]
+    original_run = fake_step_runner.run
+
+    def run_with_claims(request):
+        result = original_run(request)
+        if request.kind == "review":
+            result.output.update(unsupported_claims=claims, experience_used=False)
+        return result
+
+    monkeypatch.setattr(fake_step_runner, "run", run_with_claims)
+    monkeypatch.setattr(
+        "apps.workflows.worker.find_duplicate_article",
+        lambda article, exclude_ids: {"title": "Artigo repetido", "slug": "artigo-repetido", "similarity": 0.99},
+    )
+    fake_step_runner.scores = [20]
+
+    assert run_workflow_tick() == 1
+    review = run.steps.get(kind="review").output
+    assert review["score"] == 0
+    assert review["approved"] is False
+    assert review["slop"]["llm_score"] == 20
+    assert review["penalties"] == {"slop": 8, "fact_check": 25, "experience": 10, "duplicate": 15}
+    assert review["fact_check"] == {"unsupported_claims": claims}
+    assert review["duplicate_of"] == {"title": "Artigo repetido", "slug": "artigo-repetido"}
+    assert any("Afirmações sem fonte:" in issue for issue in review["issues"])
+    assert "Use ao menos um case ou dado real da base de conhecimento" in review["issues"]
+    assert "Tema muito parecido com: Artigo repetido (/artigos/artigo-repetido)" in review["issues"]
+
+
+def test_review_recalculates_approved_after_fact_penalty(staff, workflow_factory, fake_step_runner, monkeypatch):
+    run = _start_review(staff, workflow_factory)
+    original_run = fake_step_runner.run
+
+    def run_with_approval(request):
+        result = original_run(request)
+        if request.kind == "review":
+            result.output.update(approved=True, unsupported_claims=["Número sem origem", "Data sem origem"])
+        return result
+
+    monkeypatch.setattr(fake_step_runner, "run", run_with_approval)
+    monkeypatch.setattr("apps.workflows.worker.find_duplicate_article", lambda *args, **kwargs: None)
+    fake_step_runner.scores = [85]
+
+    assert run_workflow_tick() == 1
+    review = run.steps.get(kind="review").output
+    assert review["score"] == 75
+    assert review["approved"] is False
+    run.refresh_from_db()
+    assert run.context["last_review"]["score"] == 75
+    assert run.context["last_review"]["approved"] is False
+
+
+def test_review_applies_real_duplicate_penalty(staff, workflow_factory, article_factory, fake_embedder, fake_step_runner):
+    from conftest import embedding
+
+    article_factory("Artigo já publicado", slug="artigo-ja-publicado", embedding=embedding(1, 0))
+    run = _start_review(staff, workflow_factory)
+    fake_step_runner.scores = [90]
+
+    assert run_workflow_tick() == 1
+    review = run.steps.get(kind="review").output
+    assert review["score"] == 75
+    assert review["penalties"]["duplicate"] == 15
+    assert review["duplicate_of"] == {"title": "Artigo já publicado", "slug": "artigo-ja-publicado"}
+
+
+def test_draft_and_rewrite_receive_experience_material(
+    staff, workflow_factory, testimonial_factory, fake_step_runner,
+):
+    testimonial_factory("Cliente", company="Empresa Django", title="Django em produção")
+    run = finish(create_run_service(staff, workflow_factory(("draft", "rewrite")).pk, topic="Django"))
+
+    assert run.status == "succeeded"
+    assert [request.kind for request in fake_step_runner.requests] == ["draft", "rewrite"]
+    for request in fake_step_runner.requests:
+        assert request.experience[0]["company"] == "Empresa Django"
+        assert request.context["experience"] == request.experience

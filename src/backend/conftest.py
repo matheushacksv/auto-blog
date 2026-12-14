@@ -238,6 +238,31 @@ def job_factory(db, agent_factory):
     return make
 
 
+class FakeEmbedder:
+    def __init__(self):
+        self.calls = []
+        self.vector_for = lambda text: embedding(1, 0)
+        self.input_tokens = 12
+
+    def embed(self, texts):
+        from apps.articles.embeddings import EmbeddingResult
+
+        self.calls.append(list(texts))
+        return EmbeddingResult([self.vector_for(text) for text in texts], input_tokens=self.input_tokens)
+
+
+@pytest.fixture
+def fake_embedder(monkeypatch, staff, credential_factory):
+    from apps.articles.embeddings import embed_query
+
+    credential_factory(staff, "openai")
+    embedder = FakeEmbedder()
+    monkeypatch.setattr("apps.articles.embeddings.get_embedder", lambda: embedder)
+    embed_query.cache_clear()
+    yield embedder
+    embed_query.cache_clear()
+
+
 class FakeWriter:
     """Writer determinístico para testes: registra os briefs e devolve um artigo fixo ou um erro."""
 
@@ -317,6 +342,14 @@ class FakeStepRunner:
                 return StepResult({"prompt": "Capa editorial"}, "Capa gerada", image_bytes=make_image().read())
             case _:
                 raise AssertionError(f"unexpected external step: {request.kind}")
+
+
+@pytest.fixture(autouse=True)
+def _never_call_real_openai_embeddings(monkeypatch):
+    def forbidden(*args, **kwargs):
+        raise AssertionError("tests must not call the real OpenAI embedder")
+
+    monkeypatch.setattr("apps.articles.embeddings.OpenAI", forbidden)
 
 
 @pytest.fixture(autouse=True)

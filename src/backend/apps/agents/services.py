@@ -9,12 +9,14 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from apps.agents.catalog import catalog, default_model, is_valid_model
+from apps.agents.experience import experience_material
 from apps.agents.knowledge import apply_documents, prepare_documents, retrieve
 from apps.agents.models import GenerationJob, MaintenanceRun, WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop
 from apps.agents.writer import ArticleWriter, WriterError, WriterResult, WritingBrief, get_writer
+from apps.articles.embeddings import enabled as embeddings_enabled, index_embeddings
 from apps.articles.models import Article, Category
 from apps.articles.schemas import ArticleIn
 from apps.articles.services import create_article_service, internal_link_candidates
@@ -282,6 +284,7 @@ def build_brief(job: GenerationJob) -> WritingBrief:
     avoid = list(
         Article.objects.filter(same_line).order_by("-created_at").values_list("title", flat=True)[:AVOID_TITLES_LIMIT]
     )
+    topic = job.topic or " ".join(agent.topics)
     return WritingBrief(
         agent_name=agent.name,
         instructions=agent.instructions,
@@ -293,12 +296,13 @@ def build_brief(job: GenerationJob) -> WritingBrief:
         target_words=agent.target_words,
         use_web_search=agent.use_web_search,
         topic=job.topic or None,
-        references=retrieve(agent.pk, job.topic or " ".join(agent.topics)),
+        references=retrieve(agent.pk, topic),
         topics=list(agent.topics),
         category=agent.category.name if agent.category else None,
         avoid_titles=avoid,
-        internal_links=internal_link_candidates(),
+        internal_links=internal_link_candidates(topic=topic),
         topic_opportunities=[] if job.topic else topic_opportunities(),
+        experience=experience_material(topic, agent.pk),
     )
 
 
@@ -408,10 +412,37 @@ def run_daily_maintenance(now: datetime | None = None) -> int:
     return deleted
 
 
+EMBEDDING_MAINTENANCE_NAME = "indexembeddings"
+EMBEDDING_MAINTENANCE_INTERVAL = timedelta(minutes=1)
+
+
+@transaction.atomic
+def run_embedding_maintenance(now: datetime | None = None) -> int:
+    """Indexação opcional em lote, limitada a uma execução por minuto."""
+    now = now or timezone.now()
+    if not embeddings_enabled():
+        return 0
+    state = MaintenanceRun.objects.select_for_update().filter(name=EMBEDDING_MAINTENANCE_NAME).first()
+    if state is not None and now - state.last_run_at < EMBEDDING_MAINTENANCE_INTERVAL:
+        return 0
+    try:
+        indexed = index_embeddings(batch=20)
+    except Exception:  # uma falha externa não pode interromper jobs e fluxos
+        logger.exception("embedding maintenance failed")
+        indexed = 0
+    if state is None:
+        MaintenanceRun.objects.create(name=EMBEDDING_MAINTENANCE_NAME, last_run_at=now)
+    else:
+        state.last_run_at = now
+        state.save(update_fields=["last_run_at"])
+    return indexed
+
+
 def run_worker_tick(writer: ArticleWriter | None = None, now: datetime | None = None) -> int:
-    """Uma passada do worker: manutenção diária, recupera presos, enfileira recorrentes e executa vencidos."""
+    """Uma passada do worker: manutenção, embeddings, recupera presos e executa vencidos."""
     now = now or timezone.now()
     run_daily_maintenance(now)
+    run_embedding_maintenance(now)
     recover_stale_jobs(now)
     enqueue_recurring_jobs(now)
     processed = 0

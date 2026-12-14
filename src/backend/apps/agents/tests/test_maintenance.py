@@ -7,7 +7,7 @@ from django.core.management import call_command
 from django.utils import timezone
 from ninja_jwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
-from apps.agents.services import run_worker_tick
+from apps.agents.services import run_embedding_maintenance, run_worker_tick
 
 pytestmark = pytest.mark.django_db
 
@@ -47,3 +47,18 @@ def test_run_agents_command_runs_daily_maintenance(staff):
     another = make_token(staff, now - timedelta(minutes=1))
     call_command("run_agents", once=True, stdout=StringIO())
     assert OutstandingToken.objects.filter(pk=another.pk).exists()
+
+
+def test_embedding_maintenance_runs_at_most_once_per_minute(monkeypatch):
+    calls = []
+    monkeypatch.setattr("apps.agents.services.embeddings_enabled", lambda: True)
+    monkeypatch.setattr(
+        "apps.agents.services.index_embeddings",
+        lambda batch: calls.append(batch) or 0,
+    )
+    now = timezone.now()
+
+    assert run_embedding_maintenance(now) == 0
+    assert run_embedding_maintenance(now + timedelta(seconds=59)) == 0
+    assert run_embedding_maintenance(now + timedelta(minutes=1)) == 0
+    assert calls == [20, 20]

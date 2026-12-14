@@ -53,7 +53,10 @@ watch(
         <li v-for="t in templates" :key="t.key">
           <button type="button" class="template" @click="emit('choose', t.key)">
             <span class="top">
-              <strong>{{ t.name }}</strong>
+              <span class="name">
+                <strong>{{ t.name }}</strong>
+                <span v-if="t.workflow.mode === 'refresh'" class="mode">Atualização</span>
+              </span>
               <AdminWorkflowMiniDiagram :kinds="workflowKindsFromSteps(t.workflow.steps ?? [])" />
             </span>
             <small>{{ t.description }}</small>
@@ -73,6 +76,8 @@ watch(
 .template:hover, .template:focus-visible { border-color: var(--green); background: #f4f9f5; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .top strong { font-size: 14.5px; }
+.name { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.mode { padding: 2px 7px; border-radius: 999px; background: var(--a-info-bg); color: var(--a-info); font-size: 10px; font-weight: 700; text-transform: uppercase; }
 .template small { font-size: 13px; color: var(--muted); }
 .count { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .muted { margin: 0; color: var(--muted); font-size: 14px; }

@@ -90,7 +90,10 @@ function onRunCreated(run: WorkflowRunListItem) {
       @row-click="(r) => navigateTo(`/admin/fluxos/${r.id}`)"
     >
       <template #cell-name="{ row }">
-        <strong>{{ row.name }}</strong>
+        <div class="name-line">
+          <strong>{{ row.name }}</strong>
+          <span v-if="row.mode === 'refresh'" class="mode-badge">Atualização</span>
+        </div>
         <small v-if="row.description" class="sub">{{ row.description }}</small>
         <span class="diagram"><AdminWorkflowMiniDiagram :kinds="row.kinds ?? []" /> <span class="count">{{ row.step_count ?? row.kinds?.length ?? 0 }} etapas</span></span>
       </template>
@@ -136,6 +139,8 @@ function onRunCreated(run: WorkflowRunListItem) {
 .notice { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; padding: 14px 18px; border-radius: var(--radius); background: var(--white); border: 1px solid var(--line); }
 .notice.ok { background: #e1f3e6; border-color: #b7dcc2; color: #17653a; }
 .notice.ok a { font-weight: 700; text-decoration: underline; }
+.name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mode-badge { padding: 2px 7px; border-radius: 999px; background: var(--a-info-bg); color: var(--a-info); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
 .sub { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); font-weight: 400; }
 .diagram { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
 .count { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }

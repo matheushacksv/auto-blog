@@ -63,6 +63,7 @@ registerEndpoint('/admin-api/auth/logout', {
   },
 })
 registerEndpoint('/admin-api/admin/summary', () => summaryResult())
+registerEndpoint('/admin-api/search-console/overview', () => ({ configured: false, last_sync_at: null, totals: { clicks: 0, impressions: 0, ctr: 0, position: null, clicks_prev: 0, impressions_prev: 0, position_prev: null }, top_pages: [], top_queries: [], opportunities: [], refresh_candidates: [] }))
 registerEndpoint('/admin-api/admin/ai-usage', () => ({
   start: '2026-11-12', end: '2026-12-11', input_tokens: 0, output_tokens: 0,
   unpriced_tokens: 0, cost_usd: '0', rows: [],

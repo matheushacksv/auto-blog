@@ -2,6 +2,7 @@
 import type { WorkflowRunDetail, WorkflowStepRun } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
 import { formatDuration } from '~/utils/agents'
+import { refreshReasonLabel } from '~/utils/search-console'
 import {
   canCancelWorkflowRun, canRetryWorkflowRun, defaultRunStepKey, describeWorkflowError, groupStepRuns,
   isWorkflowRunActive, OUTCOME_LABEL, pollDelay,
@@ -30,6 +31,8 @@ const selectedKey = ref<string | null>(null)
 const selectedStep = computed(() => workflowSteps.value.find((s) => s.key === selectedKey.value) ?? null)
 const selectedRuns = computed<WorkflowStepRun[]>(() => (selectedKey.value ? (stepRuns.value[selectedKey.value] ?? []) : []))
 const runError = computed(() => describeWorkflowError(run.value?.error, run.value?.error_code))
+const refreshInfo = computed(() => run.value?.refresh ?? null)
+const refreshReason = computed(() => (refreshInfo.value ? refreshReasonLabel(refreshInfo.value.reason, refreshInfo.value.metrics) : ''))
 
 // Abre já na etapa que interessa: a que falhou, senão a que está rodando.
 let selectionInitialized = false
@@ -153,6 +156,11 @@ async function runAction() {
         <dl class="facts">
           <dt>Fluxo</dt><dd><NuxtLink :to="`/admin/fluxos/${run.workflow.id}`" class="link">{{ run.workflow.name }}</NuxtLink></dd>
           <dt>Tema</dt><dd>{{ run.topic || '-' }}</dd>
+          <template v-if="run.target_article">
+            <dt>Artigo alvo</dt>
+            <dd data-testid="refresh-target"><NuxtLink :to="`/admin/artigos/${run.target_article.slug}`" class="link">{{ run.target_article.title }}</NuxtLink></dd>
+          </template>
+          <template v-if="refreshReason"><dt>Motivo</dt><dd data-testid="refresh-reason">{{ refreshReason }}</dd></template>
           <dt>Origem</dt><dd>{{ TRIGGER_LABEL[run.trigger] ?? run.trigger }}</dd>
           <dt>Status</dt><dd><AdminStatusBadge :status="run.status" /></dd>
           <dt>Resultado</dt><dd>{{ run.outcome ? OUTCOME_LABEL[run.outcome] ?? run.outcome : '-' }}</dd>

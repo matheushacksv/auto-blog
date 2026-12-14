@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { ReviewArticle, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
+import type { ReviewArticle, ReviewPendingRefresh, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
 import type {
   ApprovalAction, ApprovalArticleInput, ApprovalInput, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
+import { refreshReasonLabel } from '~/utils/search-console'
 import { formatDeadline, formatWaitingSince, originLabel } from '~/utils/review-queue'
 
 definePageMeta({ layout: 'admin' })
@@ -22,7 +23,8 @@ const { data, status, error, refresh } = await useAsyncData<ReviewQueue | null>(
 
 const waiting = computed(() => data.value?.waiting_runs ?? [])
 const articles = computed(() => data.value?.review_articles ?? [])
-const isEmpty = computed(() => !!data.value && !waiting.value.length && !articles.value.length)
+const pendingRefreshes = computed(() => data.value?.pending_refreshes ?? [])
+const isEmpty = computed(() => !!data.value && !waiting.value.length && !articles.value.length && !pendingRefreshes.value.length)
 
 watch(data, (queue) => {
   if (queue?.counts) setCounts(queue.counts)
@@ -198,6 +200,36 @@ async function runArticleAction() {
   }
 }
 
+// ---------- Atualizações pendentes (refresh de artigos publicados) ----------
+
+const refreshAction = ref<{ kind: 'apply' | 'discard'; item: ReviewPendingRefresh } | null>(null)
+const refreshDialogOpen = computed({
+  get: () => !!refreshAction.value,
+  set: (open: boolean) => { if (!open) refreshAction.value = null },
+})
+const refreshBusy = ref(false)
+
+async function runRefreshAction() {
+  const action = refreshAction.value
+  if (!action || refreshBusy.value) return
+  refreshBusy.value = true
+  const path = action.kind === 'apply' ? 'apply-refresh' : 'discard-refresh'
+  try {
+    await api.post(`/workflow-runs/${action.item.run_id}/${path}`)
+    toast.success(action.kind === 'apply' ? 'Atualização aplicada ao artigo.' : 'Atualização descartada.')
+    refreshAction.value = null
+    await reloadQueue()
+  } catch (e) {
+    toast.error(e instanceof AdminApiError ? e.message : 'Não foi possível concluir a ação.')
+    if (e instanceof AdminApiError && e.code === 'run_not_pending_refresh') {
+      refreshAction.value = null
+      await reloadQueue()
+    }
+  } finally {
+    refreshBusy.value = false
+  }
+}
+
 function originText(article: ReviewArticle): string {
   if (article.origin === 'agent') return 'Agente'
   if (article.origin === 'workflow') return 'Fluxo'
@@ -316,6 +348,48 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
         </div>
       </section>
 
+      <section class="queue-section" aria-labelledby="title-refreshes">
+        <div class="section-head">
+          <h2 id="title-refreshes">Atualizações pendentes</h2>
+          <span v-if="pendingRefreshes.length" class="count">{{ pendingRefreshes.length }}</span>
+        </div>
+
+        <div v-if="pendingRefreshes.length" class="cards">
+          <article v-for="item in pendingRefreshes" :key="item.run_id" class="review-card" :data-refresh="item.run_id">
+            <header class="card-head">
+              <div class="card-titles">
+                <h3><NuxtLink :to="`/artigos/${item.target_article.slug}`" class="link" target="_blank" rel="noopener" data-testid="refresh-target">{{ item.target_article.title }}</NuxtLink></h3>
+                <p class="meta">{{ item.workflow.name }}<template v-if="item.finished_at"> · {{ formatDateTime(item.finished_at) }}</template></p>
+              </div>
+              <span class="pill">{{ item.article.word_count }} palavras</span>
+            </header>
+            <p v-if="item.reason" class="reason" data-testid="refresh-reason">{{ refreshReasonLabel(item.reason, item.metrics) }}</p>
+            <p v-if="item.article.excerpt" class="excerpt">{{ item.article.excerpt }}</p>
+            <div v-if="hasReview(item.last_review)" class="last-review">
+              <p class="review-score"><strong>Nota da IA:</strong> {{ item.last_review.score ?? '–' }}</p>
+              <template v-if="item.last_review.issues?.length">
+                <p class="issues-title">Problemas apontados</p>
+                <ul class="issues">
+                  <li v-for="(issue, i) in item.last_review.issues" :key="i">{{ issue }}</li>
+                </ul>
+              </template>
+            </div>
+            <div class="card-actions">
+              <button type="button" class="btn btn-sm" @click="refreshAction = { kind: 'apply', item }">
+                <AppIcon name="check" :size="14" /> Aplicar atualização
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm danger" @click="refreshAction = { kind: 'discard', item }">
+                <AppIcon name="trash" :size="14" /> Descartar
+              </button>
+              <NuxtLink :to="`/admin/fluxos/execucoes/${item.run_id}`" class="btn btn-ghost btn-sm">
+                <AppIcon name="eye" :size="14" /> Ver execução
+              </NuxtLink>
+            </div>
+          </article>
+        </div>
+        <p v-else-if="!isEmpty" class="muted section-empty">Nenhuma atualização pendente.</p>
+      </section>
+
       <section class="queue-section" aria-labelledby="title-articles">
         <div class="section-head">
           <h2 id="title-articles">Artigos em revisão</h2>
@@ -373,6 +447,22 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
     </AdminConfirmDialog>
 
     <AdminConfirmDialog
+      v-model:open="refreshDialogOpen"
+      :title="refreshAction?.kind === 'apply' ? 'Aplicar esta atualização?' : 'Descartar esta atualização?'"
+      :confirm-label="refreshAction?.kind === 'apply' ? 'Aplicar atualização' : 'Descartar'"
+      :destructive="refreshAction?.kind === 'discard'"
+      :loading="refreshBusy"
+      @confirm="runRefreshAction"
+    >
+      <template v-if="refreshAction?.kind === 'apply'">
+        O texto novo substitui o conteúdo publicado de “{{ refreshAction.item.target_article.title }}”. O texto anterior fica guardado na execução.
+      </template>
+      <template v-else-if="refreshAction">
+        O texto novo de “{{ refreshAction.item.target_article.title }}” será descartado e o artigo publicado continua como está.
+      </template>
+    </AdminConfirmDialog>
+
+    <AdminConfirmDialog
       v-model:open="articleDialogOpen"
       :title="articleAction?.kind === 'publish' ? 'Publicar este artigo?' : 'Arquivar este artigo?'"
       :confirm-label="articleAction?.kind === 'publish' ? 'Publicar' : 'Arquivar'"
@@ -404,6 +494,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .meta { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .pill { flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; background: #eceeea; color: #4a524c; font-size: 11.5px; font-weight: 650; white-space: nowrap; }
 .pill.origin { background: var(--a-info-bg); color: var(--a-info); }
+.reason { margin: 0; font-size: 13px; font-weight: 650; color: var(--forest); }
 .excerpt { margin: 0; font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
 .timing { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; font-size: 12.5px; color: var(--muted); }
 .timing-item { overflow-wrap: anywhere; }

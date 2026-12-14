@@ -2,6 +2,7 @@
 // Contrato: docs/fluxos-de-agentes.md.
 import type { CreatedBy, JobStatus } from './admin'
 import type { Agent, AgentCategory } from './agents'
+import type { PreviousArticle, RefreshReason, RunRefresh } from './search-console'
 
 export type WorkflowKind = 'research' | 'draft' | 'rewrite' | 'image' | 'review' | 'approval' | 'publish'
 
@@ -78,11 +79,15 @@ export interface WorkflowProblem {
   message: string
 }
 
+export type WorkflowMode = 'new' | 'refresh'
+
 /** Corpo de `POST /workflows` (e do PATCH, parcial). */
 export interface WorkflowInput {
   name: string
   description?: string
   is_active?: boolean
+  /** Opcional na leitura de templates antigos; o formulário sempre envia. */
+  mode?: WorkflowMode
   topics?: string[]
   category_id?: number | null
   default_tags?: string[]
@@ -96,7 +101,7 @@ export interface WorkflowPatch extends Partial<Omit<WorkflowInput, 'steps'>> {
 
 export type WorkflowRunStatus = JobStatus
 export type WorkflowTrigger = 'manual' | 'scheduled' | 'recurring'
-export type WorkflowOutcome = 'published' | 'scheduled' | 'review' | 'draft' | null
+export type WorkflowOutcome = 'published' | 'scheduled' | 'review' | 'draft' | 'nothing_to_refresh' | null
 export type WorkflowStepRunStatus = 'running' | 'waiting' | 'succeeded' | 'failed' | 'skipped'
 
 export interface WorkflowArticleRef {
@@ -120,6 +125,11 @@ export interface WorkflowRunListItem {
   finished_at: string | null
   created_at: string
   article: WorkflowArticleRef | null
+  /** Alvo de um fluxo de atualização, quando já foi escolhido. */
+  target_article?: WorkflowArticleRef | null
+  refresh_reason?: RefreshReason | null
+  /** Resultado de refresh aguardando aplicar/descartar em /admin/revisao. */
+  pending_refresh?: boolean
   error: string | null
   error_code: string | null
   input_tokens: number | null
@@ -141,6 +151,8 @@ export interface Workflow {
   name: string
   description: string
   is_active: boolean
+  /** Ausente apenas em respostas de backends anteriores ao recurso de refresh. */
+  mode?: WorkflowMode
   topics: string[]
   category: AgentCategory | null
   default_tags: string[]
@@ -187,6 +199,22 @@ export interface WorkflowSlop {
   llm_score?: number
 }
 
+export interface WorkflowReviewPenalties {
+  slop?: number
+  fact_check?: number
+  experience?: number
+  duplicate?: number
+}
+
+export interface WorkflowFactCheck {
+  unsupported_claims?: string[]
+}
+
+export interface WorkflowDuplicateOf {
+  title: string
+  slug: string
+}
+
 export type ApprovalAction = 'approve' | 'changes' | 'reject'
 export type ApprovalDecision = ApprovalAction | 'timeout_approve' | 'timeout_review'
 
@@ -226,6 +254,9 @@ export interface WorkflowStepOutput {
   feedback?: string
   issues?: string[]
   slop?: WorkflowSlop
+  penalties?: WorkflowReviewPenalties
+  fact_check?: WorkflowFactCheck
+  duplicate_of?: WorkflowDuplicateOf | null
   article_id?: number
   slug?: string
   status?: string
@@ -261,10 +292,16 @@ export interface WorkflowRunDetail extends WorkflowRunListItem {
   /** Snapshot do fluxo no momento da execução. */
   workflow_steps: WorkflowStep[]
   final_score: number | null
+  /** Contexto da atualização (fluxos `refresh`); `null` nos demais. */
+  refresh: RunRefresh | null
+  /** Texto anterior do artigo alvo, gravado ao aplicar a atualização. */
+  previous_article: PreviousArticle | null
 }
 
 /** Corpo de `POST /workflows/{id}/runs`. */
 export interface WorkflowRunInput {
   topic?: string
   scheduled_for?: string
+  /** Força o alvo em um fluxo `refresh`. */
+  article_id?: number
 }

@@ -46,6 +46,8 @@ export interface ArticleDetail extends ArticleListItem {
   meta_description: string
   /** URLs consultadas pelo agente de IA. */
   sources: string[]
+  /** Última atualização editorial por um fluxo de refresh. */
+  refreshed_at?: string | null
 }
 
 export interface Testimonial {

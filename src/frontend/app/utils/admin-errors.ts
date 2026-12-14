@@ -72,6 +72,12 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   file_too_large: 'Arquivo grande demais.',
   invalid_image: 'O arquivo não é uma imagem válida (JPEG, PNG, WEBP ou GIF).',
   image_too_large: 'As dimensões da imagem são grandes demais.',
+  invalid_service_account: 'O JSON informado não é uma service account válida. Confira o arquivo e tente novamente.',
+  invalid_property: 'Propriedade inválida. Use sc-domain:seu-dominio.com.br ou a URL completa do site.',
+  search_console_forbidden: 'O Search Console recusou o acesso. Adicione o client_email como usuário da propriedade com permissão Restrita e tente novamente.',
+  search_console_not_configured: 'O Search Console ainda não foi configurado. Informe a propriedade e a service account em Chaves.',
+  run_not_pending_refresh: 'Esta execução não tem mais uma atualização pendente.',
+  article_not_refreshable: 'Este artigo não pode ser atualizado porque não está publicado.',
 }
 
 /** Campo do formulário para os erros de schema, cujo `loc` aponta o corpo inteiro e não um campo. */
@@ -81,6 +87,8 @@ const SCHEMA_CODE_FIELDS: Record<string, string> = {
   recurring_needs_topics: 'cron_expression',
   highlight_label_requires_highlight: 'highlight_label',
   invalid_model: 'model',
+  invalid_service_account: 'service_account_json',
+  invalid_property: 'property',
 }
 
 /**

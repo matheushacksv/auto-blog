@@ -55,7 +55,7 @@ useSeoMeta({
   ogType: 'article',
   ogUrl: pageUrl,
   articlePublishedTime: () => article.value?.published_at ?? undefined,
-  articleModifiedTime: () => article.value?.updated_at,
+  articleModifiedTime: () => article.value?.refreshed_at || article.value?.updated_at,
   articleSection: () => article.value?.category?.name,
 })
 
@@ -80,7 +80,7 @@ useHead({
           inLanguage: 'pt-BR',
           wordCount: wordCount(article.value?.content),
           datePublished: article.value?.published_at,
-          dateModified: article.value?.updated_at,
+          dateModified: article.value?.refreshed_at || article.value?.updated_at,
           author: {
             '@type': article.value?.author.name === 'Grupo Enriquecedor' ? 'Organization' : 'Person',
             name: article.value?.author.name,
@@ -154,7 +154,7 @@ useHead(() => ({
               <span class="avatar" aria-hidden="true">{{ initials(article.author.name) }}</span>
               <div>
                 <p class="author-name">Por {{ article.author.name }}</p>
-                <ArticleMeta :published-at="article.published_at" :reading-time="article.reading_time" />
+                <ArticleMeta :published-at="article.published_at" :refreshed-at="article.refreshed_at" :reading-time="article.reading_time" />
               </div>
             </div>
             <ShareLinks :title="article.title" :url="pageUrl" />

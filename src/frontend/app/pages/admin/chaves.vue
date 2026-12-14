@@ -130,6 +130,8 @@ async function remove() {
       </AdminCard>
     </div>
 
+    <AdminSearchConsole />
+
     <AdminConfirmDialog
       v-model:open="askDelete"
       :title="`Remover a chave de ${toDelete?.label ?? ''}?`"

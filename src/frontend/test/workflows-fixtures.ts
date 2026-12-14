@@ -88,6 +88,7 @@ export const workflowFx = (over: Partial<WorkflowDetail> = {}): WorkflowDetail =
   name: 'Fluxo completo',
   description: 'Pesquisa, escreve, revisa e publica.',
   is_active: true,
+  mode: 'new',
   topics: ['Funil de vendas', 'Cadência'],
   category: { id: 3, name: 'Vendas', slug: 'vendas' },
   default_tags: ['vendas'],
@@ -176,6 +177,8 @@ export const runDetailFx = (over: Partial<WorkflowRunDetail> = {}): WorkflowRunD
     steps: [stepRunFx()],
     workflow_steps: workflow.steps,
     final_score: null,
+    refresh: null,
+    previous_article: null,
     ...over,
   }
 }
@@ -188,6 +191,7 @@ export const templateFx = (over: Partial<WorkflowTemplate> = {}): WorkflowTempla
     name: 'Fluxo completo',
     description: 'Modelo completo',
     is_active: true,
+    mode: 'new',
     topics: ['Funil de vendas'],
     category_id: null,
     default_tags: [],

@@ -1,12 +1,17 @@
 <script setup lang="ts">
-const props = defineProps<{ publishedAt: string | null; readingTime: number }>()
+const props = withDefaults(defineProps<{ publishedAt: string | null; readingTime: number; refreshedAt?: string | null }>(), { refreshedAt: null })
 const date = computed(() => formatDate(props.publishedAt))
+const refreshedDate = computed(() => formatDate(props.refreshedAt))
 </script>
 
 <template>
   <p class="article-meta">
     <time v-if="date" :datetime="publishedAt ?? undefined">{{ date }}</time>
-    <span v-if="date" class="dot" aria-hidden="true">·</span>
+    <template v-if="refreshedDate">
+      <span class="dot" aria-hidden="true">·</span>
+      <span>Atualizado em <time :datetime="refreshedAt ?? undefined" data-testid="refreshed-at">{{ refreshedDate }}</time></span>
+    </template>
+    <span v-if="date || refreshedDate" class="dot" aria-hidden="true">·</span>
     <span class="reading"><AppIcon name="clock" :size="14" />{{ readingTimeLabel(readingTime) }}</span>
   </p>
 </template>

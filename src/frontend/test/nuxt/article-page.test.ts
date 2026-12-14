@@ -187,6 +187,19 @@ describe('/artigos/[slug]', () => {
     ])
   })
 
+  it('exibe Atualizado em e usa refreshed_at no dateModified', async () => {
+    articles['follow-up'] = detail({ refreshed_at: '2026-12-14T15:00:00Z', updated_at: '2026-12-11T12:00:00Z' })
+    const w = await mountArticle()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(w.find('.byline').text()).toContain('Atualizado em 14 de dez. de 2026')
+    expect(w.find('[data-testid="refreshed-at"]').attributes('datetime')).toBe('2026-12-14T15:00:00Z')
+    const post = headJsonLd().find((ld) => ld['@type'] === 'BlogPosting')
+    expect(post.datePublished).toBe('2026-12-11T15:00:00Z')
+    expect(post.dateModified).toBe('2026-12-14T15:00:00Z')
+    expect(document.head.querySelector('meta[property="article:modified_time"]')?.getAttribute('content')).toBe('2026-12-14T15:00:00Z')
+  })
+
   it.each([
     ['Equipe', 'Person'],
     ['Grupo Enriquecedor', 'Organization'],

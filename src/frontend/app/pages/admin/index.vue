@@ -55,6 +55,8 @@ const jobColumns: AdminColumn[] = [
         <span>Cadastre uma chave de API para os agentes funcionarem.</span>
       </NuxtLink>
 
+      <AdminSearchConsoleOverview :workflows="workflows" />
+
       <section aria-labelledby="h-art" class="block">
         <h2 id="h-art" class="h">Artigos</h2>
         <div class="grid">

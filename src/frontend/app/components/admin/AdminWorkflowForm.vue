@@ -356,6 +356,17 @@ const createdLabel = computed(() => {
             <AdminField label="Descrição" hint="Descreva o que o fluxo produz." :error="formErrors.description">
               <AdminInput v-model="form.description" :maxlength="300" />
             </AdminField>
+            <AdminField label="Tipo" hint="Escolha se o fluxo cria conteúdo ou atualiza artigos publicados que perderam desempenho." :error="formErrors.mode">
+              <AdminSelect
+                :model-value="form.mode"
+                :options="[
+                  { value: 'new', label: 'Criar artigos novos' },
+                  { value: 'refresh', label: 'Atualizar artigos existentes' },
+                ]"
+                name="workflow-mode"
+                @update:model-value="form.mode = $event === 'refresh' ? 'refresh' : 'new'"
+              />
+            </AdminField>
             <AdminField label="Fluxo ativo" hint="Desative para pausar execuções manuais e agendadas.">
               <AdminToggle v-model="form.is_active" :label="form.is_active ? 'Ativo' : 'Inativo'" />
             </AdminField>

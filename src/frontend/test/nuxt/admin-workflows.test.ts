@@ -104,6 +104,7 @@ for (const kind of ['cancel', 'retry'] as const) {
 }
 
 registerEndpoint('/admin-api/admin/summary', () => summary)
+registerEndpoint('/admin-api/search-console/overview', () => ({ configured: false, last_sync_at: null, totals: { clicks: 0, impressions: 0, ctr: 0, position: null, clicks_prev: 0, impressions_prev: 0, position_prev: null }, top_pages: [], top_queries: [], opportunities: [], refresh_candidates: [] }))
 
 function emptySummary(): AdminSummary {
   return {
@@ -166,6 +167,14 @@ describe('lista de fluxos', () => {
     expect(w.text()).toContain('4 etapas')
   })
 
+  it('mostra o selo Atualização em um fluxo refresh', async () => {
+    workflows = [workflowListFx({ mode: 'refresh', name: 'Atualizar artigos em queda' })]
+    const w = await mountPage(WorkflowsPage, '/admin/fluxos')
+    await vi.waitFor(() => expect(w.find('tbody tr').exists()).toBe(true))
+    expect(w.find('.mode-badge').text()).toBe('Atualização')
+    expect(w.find('tbody').text()).toContain('Atualizar artigos em queda')
+  })
+
   it('o toggle de ativo é otimista e confirma com PATCH', async () => {
     const w = await mountPage(WorkflowsPage, '/admin/fluxos')
     await vi.waitFor(() => expect(w.find('tbody tr').exists()).toBe(true))
@@ -184,6 +193,24 @@ describe('lista de fluxos', () => {
     expect(w.find('dialog').text()).toContain('3 etapas')
     await w.findAll('dialog .template').find((b) => b.text().includes('Fluxo completo'))!.trigger('click')
     await vi.waitFor(() => expect(useRouter().currentRoute.value.fullPath).toBe('/admin/fluxos/novo?template=completo'))
+  })
+
+  it('o template de atualização aparece na galeria', async () => {
+    const base = templateFx()
+    templates = [base, templateFx({
+      key: 'atualizar-artigos',
+      name: 'Atualizar artigos em queda',
+      description: 'Pesquisa e atualiza artigos que perderam tráfego.',
+      workflow: { ...base.workflow, mode: 'refresh' },
+    })]
+    const w = await mountPage(WorkflowsPage, '/admin/fluxos')
+    await vi.waitFor(() => expect(w.find('tbody tr').exists()).toBe(true))
+    await w.findAll('button').find((b) => b.text() === 'Novo fluxo')!.trigger('click')
+    await vi.waitFor(() => expect(w.find('dialog').text()).toContain('Atualizar artigos em queda'))
+    const template = w.findAll('dialog .template').find((b) => b.text().includes('Atualizar artigos em queda'))!
+    expect(template.text()).toContain('Atualização')
+    await template.trigger('click')
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.fullPath).toBe('/admin/fluxos/novo?template=atualizar-artigos'))
   })
 
   it('novo fluxo em branco vai para o editor vazio', async () => {
@@ -247,6 +274,7 @@ describe('editor de fluxo — criar', () => {
     await vi.waitFor(() => expect(last('POST', '/workflows')).toBeTruthy())
     const body = last('POST', '/workflows')!.body as any
     expect(body.name).toBe('Meu fluxo')
+    expect(body.mode).toBe('new')
     expect(body.steps).toHaveLength(2)
     expect(body.steps[0]).toMatchObject({ key: 'pesquisa_inicial', name: 'Pesquisa inicial', kind: 'research', agent_id: 1 })
     expect(body.steps[0].transitions).toEqual([
@@ -254,6 +282,20 @@ describe('editor de fluxo — criar', () => {
       { when: null, goto: 'end' },
     ])
     expect(body.steps[1]).toMatchObject({ key: 'rascunho', kind: 'draft', config: { target_words: 1200, max_visits: 3 } })
+  })
+
+  it('seletor Tipo envia mode refresh', async () => {
+    const w = await mountPage(NewWorkflowPage, '/admin/fluxos/novo')
+    await vi.waitFor(() => expect(w.text()).toContain('Identidade'))
+    await byLabel(w, 'Nome').setValue('Atualização semanal')
+    expect((byLabel(w, 'Tipo').element as HTMLSelectElement).value).toBe('new')
+    await byLabel(w, 'Tipo').setValue('refresh')
+    await addStep(w, 'Publicação')
+    await vi.waitFor(() => expect(w.find('.card[data-key="publicacao"]').exists()).toBe(true))
+    await w.find('.wf-form').trigger('submit')
+
+    await vi.waitFor(() => expect(last('POST', '/workflows')).toBeTruthy())
+    expect((last('POST', '/workflows')!.body as any).mode).toBe('refresh')
   })
 
   it('sem max_visits no catálogo, o campo próprio aparece uma única vez', async () => {
@@ -562,6 +604,31 @@ describe('execução do fluxo', () => {
     expect(w.find('.facts').text()).not.toContain('succeeded')
   })
 
+  it('mostra o artigo alvo e o motivo de uma atualização', async () => {
+    runDetail = runDetailFx({
+      status: 'succeeded',
+      outcome: 'published',
+      current_step: null,
+      target_article: { id: 31, slug: 'prospeccao', title: 'Prospecção comercial', status: 'published' },
+      refresh: { reason: 'clicks_drop', metrics: { clicks_now: 58, clicks_prev: 100, position_now: 12, position_prev: 9 }, queries: [] },
+      pending_refresh: true,
+      previous_article: null,
+      steps: [],
+    })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('[data-testid="refresh-target"]').exists()).toBe(true))
+    expect(w.find('[data-testid="refresh-target"]').text()).toBe('Prospecção comercial')
+    expect(w.find('[data-testid="refresh-target"] a').attributes('href')).toBe('/admin/artigos/prospeccao')
+    expect(w.find('[data-testid="refresh-reason"]').text()).toBe('Cliques caíram 42%')
+  })
+
+  it('nothing_to_refresh aparece como Nada para atualizar', async () => {
+    runDetail = runDetailFx({ status: 'succeeded', outcome: 'nothing_to_refresh', current_step: null, steps: [] })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('.facts').text()).toContain('Nada para atualizar'))
+    expect(w.find('.summary').text()).toContain('Nada para atualizar')
+  })
+
   it('traduz credential_missing e mantém o texto cru em Detalhes técnicos', async () => {
     runDetail = runDetailFx({
       status: 'failed',
@@ -650,6 +717,45 @@ describe('execução do fluxo', () => {
     expect(w.find('[data-testid="review-slop"]').text()).toBe('Nota da IA: 82 · Penalidade por clichês: −8 · Nota final: 74')
     const hits = w.find('[data-testid="review-slop-hits"]')
     expect(hits.findAll('li').map((li) => li.text())).toEqual(['no mundo atual (2×)', 'em suma (1×)'])
+  })
+
+  it('painel de revisão decompõe todas as penalidades, afirmações sem fonte e duplicado', async () => {
+    runDetail = detailWithSteps({
+      status: 'running',
+      current_step: 'revisao',
+      steps: [stepRunFx({
+        id: 105,
+        step_key: 'revisao',
+        step_name: 'Revisão',
+        kind: 'review',
+        output: {
+          score: 34,
+          approved: false,
+          slop: { llm_score: 92, penalty: 8, hits: [{ phrase: 'no mundo atual', count: 1 }] },
+          penalties: { slop: 8, fact_check: 25, experience: 10, duplicate: 15 },
+          fact_check: { unsupported_claims: ['As vendas cresceram 300% em 2025.', 'Segundo um estudo, todo lead responde.'] },
+          duplicate_of: { title: 'Prospecção para iniciantes', slug: 'prospeccao-iniciantes' },
+        },
+      })],
+    })
+    const w = await mountPage(RunPage, '/admin/fluxos/execucoes/5')
+    await vi.waitFor(() => expect(w.find('[data-testid="review-score-breakdown"]').exists()).toBe(true))
+    const rows = w.findAll('[data-testid="review-score-breakdown"] div').map((row) => [row.find('dt').text(), row.find('dd').text()])
+    expect(rows).toEqual([
+      ['Nota da IA', '92'],
+      ['−clichês', '−8'],
+      ['−sem fonte', '−25'],
+      ['−sem experiência', '−10'],
+      ['−tema duplicado', '−15'],
+      ['Nota final', '34'],
+    ])
+    expect(w.findAll('[data-testid="unsupported-claims"] li').map((item) => item.text())).toEqual([
+      'As vendas cresceram 300% em 2025.',
+      'Segundo um estudo, todo lead responde.',
+    ])
+    const duplicate = w.find('[data-testid="duplicate-of"]')
+    expect(duplicate.text()).toContain('Parecido com: Prospecção para iniciantes')
+    expect(duplicate.find('a').attributes('href')).toBe('/artigos/prospeccao-iniciantes')
   })
 
   it('não atualiza sozinho quando a execução já terminou', async () => {

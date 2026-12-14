@@ -27,6 +27,9 @@ const fail = () => {
 }
 
 registerEndpoint('/admin-api/agents/providers', () => providers)
+registerEndpoint('/admin-api/search-console/config', () => ({ configured: false, property: null, client_email: null, last_sync_at: null, last_error: null, last_error_code: null }))
+registerEndpoint('/admin-api/embeddings/status', () => ({ enabled: false, articles_indexed: 0, articles_total: 0, cases_indexed: 0, cases_total: 0 }))
+registerEndpoint('/admin-api/search-console/overview', () => ({ configured: false, last_sync_at: null, totals: { clicks: 0, impressions: 0, ctr: 0, position: null, clicks_prev: 0, impressions_prev: 0, position_prev: null }, top_pages: [], top_queries: [], opportunities: [], refresh_candidates: [] }))
 registerEndpoint('/admin-api/categories', () => [{ id: 3, name: 'Vendas', slug: 'vendas' }])
 registerEndpoint('/admin-api/credentials', {
   method: 'GET',
@@ -195,7 +198,7 @@ describe('chaves de API', () => {
     await vi.waitFor(() => expect(w.text()).toContain('Remover'))
     await w.findAll('button').find((b) => b.text().includes('Remover'))!.trigger('click')
     await flushPromises()
-    expect(w.find('dialog').text()).toContain('deixam de gerar artigos')
+    expect(w.findAll('dialog').some((dialog) => dialog.text().includes('deixam de gerar artigos'))).toBe(true)
     expect(calls).toHaveLength(0)
     await confirmButton(w).trigger('click')
     await vi.waitFor(() => expect(last('DELETE', '/credentials/anthropic')).toBeTruthy())

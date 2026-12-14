@@ -8,6 +8,7 @@ import type {
   WorkflowDetail,
   WorkflowInput,
   WorkflowKind,
+  WorkflowMode,
   WorkflowOperator,
   WorkflowRunListItem,
   WorkflowStepInput,
@@ -255,6 +256,7 @@ export interface WorkflowFormState {
   name: string
   description: string
   is_active: boolean
+  mode: WorkflowMode
   topics: string[]
   category_id: number | null
   default_tags: string[]
@@ -266,6 +268,7 @@ export const emptyWorkflowForm = (): WorkflowFormState => ({
   name: '',
   description: '',
   is_active: true,
+  mode: 'new',
   topics: [],
   category_id: null,
   default_tags: [],
@@ -311,6 +314,7 @@ export function workflowToForm(w: WorkflowDetail): WorkflowFormState {
     name: w.name,
     description: w.description ?? '',
     is_active: w.is_active,
+    mode: w.mode ?? 'new',
     topics: [...(w.topics ?? [])],
     category_id: w.category?.id ?? null,
     default_tags: [...(w.default_tags ?? [])],
@@ -347,6 +351,7 @@ export function templateToForm(template: WorkflowTemplate, kinds: WorkflowStepKi
     name: w.name ?? '',
     description: w.description ?? '',
     is_active: w.is_active ?? true,
+    mode: w.mode ?? 'new',
     topics: [...(w.topics ?? [])],
     category_id: w.category_id ?? null,
     default_tags: [...(w.default_tags ?? [])],
@@ -366,6 +371,7 @@ export function buildWorkflowPayload(form: WorkflowFormState): WorkflowInput {
     name: form.name.trim(),
     description: form.description.trim(),
     is_active: form.is_active,
+    mode: form.mode,
     topics: [...form.topics],
     category_id: form.category_id,
     default_tags: [...form.default_tags],
@@ -532,6 +538,7 @@ export const OUTCOME_LABEL: Record<string, string> = {
   scheduled: 'Agendado',
   review: 'Em revisão',
   draft: 'Rascunho',
+  nothing_to_refresh: 'Nada para atualizar',
 }
 
 export const isWorkflowRunActive = (run: Pick<WorkflowRunListItem, 'status'>) => run.status === 'pending' || run.status === 'running'

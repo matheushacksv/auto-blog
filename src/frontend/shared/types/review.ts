@@ -1,5 +1,6 @@
 // Tipos da fila "Para revisar" (espelham /api/review-queue e /api/review-queue/count).
 // Contrato: docs/revisao-manual-e-backup.md.
+import type { RefreshMetrics, RefreshReason } from './search-console'
 
 export interface ReviewLastReview {
   score: number | null
@@ -43,11 +44,26 @@ export interface ReviewArticle {
 export interface ReviewQueueCounts {
   waiting_runs: number
   review_articles: number
+  /** Inclui as atualizações pendentes; opcional em backends antigos. */
+  pending_refreshes?: number
   total: number
+}
+
+/** `PendingRefreshOut`: refresh concluído aguardando aplicar ou descartar. */
+export interface ReviewPendingRefresh {
+  run_id: number
+  workflow: { id: number; name: string }
+  target_article: { id: number; slug: string; title: string; status: string }
+  reason: RefreshReason | null
+  metrics: RefreshMetrics | null
+  article: { title: string; excerpt: string; word_count: number }
+  last_review: ReviewLastReview
+  finished_at: string | null
 }
 
 export interface ReviewQueue {
   waiting_runs: ReviewWaitingRun[]
   review_articles: ReviewArticle[]
+  pending_refreshes?: ReviewPendingRefresh[]
   counts: ReviewQueueCounts
 }

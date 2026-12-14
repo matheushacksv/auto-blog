@@ -5,7 +5,7 @@ import { h } from 'vue'
 import { createError, readBody } from 'h3'
 import AdminLayout from '~/layouts/admin.vue'
 import ReviewPage from '~/pages/admin/revisao.vue'
-import type { ReviewQueue, ReviewQueueCounts, ReviewWaitingRun } from '~~/shared/types/review'
+import type { ReviewPendingRefresh, ReviewQueue, ReviewQueueCounts, ReviewWaitingRun } from '~~/shared/types/review'
 import type { WorkflowRunDetail } from '~~/shared/types/workflows'
 import { runDetailFx, stepRunFx, stepFx, workflowFx } from '../workflows-fixtures'
 import { byLabel } from './_admin'
@@ -13,7 +13,7 @@ import { byLabel } from './_admin'
 const NOW = Date.parse('2026-12-14T15:00:00Z')
 
 function emptyCounts(): ReviewQueueCounts {
-  return { waiting_runs: 0, review_articles: 0, total: 0 }
+  return { waiting_runs: 0, review_articles: 0, pending_refreshes: 0, total: 0 }
 }
 
 function waitingRunFx(over: Partial<ReviewWaitingRun> = {}): ReviewWaitingRun {
@@ -86,6 +86,7 @@ let countCalls = 0
 let queueCalls = 0
 let approvalCalls: { run: number; body: any }[] = []
 let patches: { slug: string; body: any }[] = []
+let refreshCalls: string[] = []
 let approvalError: ReturnType<typeof createError> | null = null
 
 registerEndpoint('/admin-api/review-queue', () => {
@@ -115,6 +116,16 @@ registerEndpoint('/admin-api/workflows/runs/5/approval', {
     return { ok: true }
   },
 })
+for (const action of ['apply-refresh', 'discard-refresh']) {
+  registerEndpoint(`/admin-api/workflow-runs/8/${action}`, {
+    method: 'POST',
+    handler: () => {
+      refreshCalls.push(action)
+      queue = { ...queue, pending_refreshes: [], counts: { ...queue.counts, pending_refreshes: 0, total: queue.counts.total - 1 } }
+      return { id: 8 }
+    },
+  })
+}
 registerEndpoint('/admin-api/articles/em-revisao', {
   method: 'PATCH',
   handler: async (event) => {
@@ -153,6 +164,7 @@ beforeEach(() => {
   approvalCalls = []
   patches = []
   approvalError = null
+  refreshCalls = []
 })
 
 async function mountReview(route = '/admin/revisao') {
@@ -167,6 +179,84 @@ async function openPanel(w: Awaited<ReturnType<typeof mountReview>>) {
   await vi.waitFor(() => expect((byLabel(w, 'Título').element as HTMLInputElement).value).toBe('Artigo da IA'))
   return w.find('.review-panel')
 }
+
+function pendingRefreshFx(over: Partial<ReviewPendingRefresh> = {}): ReviewPendingRefresh {
+  return {
+    run_id: 8,
+    workflow: { id: 3, name: 'Atualizar artigos em queda' },
+    target_article: { id: 31, slug: 'prospeccao', title: 'Prospecção comercial', status: 'published' },
+    reason: 'clicks_drop',
+    metrics: { clicks_now: 58, clicks_prev: 100, position_now: 12, position_prev: 9 },
+    article: { title: 'Prospecção comercial', excerpt: 'Texto novo.', word_count: 940 },
+    last_review: { score: 88, issues: ['Meta description longa'] },
+    finished_at: '2026-12-14T13:00:00Z',
+    ...over,
+  }
+}
+
+describe('atualizações pendentes', () => {
+  beforeEach(() => {
+    queue = { ...queued(), pending_refreshes: [pendingRefreshFx()], counts: { waiting_runs: 1, review_articles: 1, pending_refreshes: 1, total: 3 } }
+  })
+
+  it('mostra alvo com link público, motivo em pt-BR, nota e problemas', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-refresh="8"]').exists()).toBe(true))
+    const card = w.find('[data-refresh="8"]')
+    expect(card.find('[data-testid="refresh-target"]').text()).toBe('Prospecção comercial')
+    expect(card.find('[data-testid="refresh-target"]').attributes('href')).toBe('/artigos/prospeccao')
+    expect(card.find('[data-testid="refresh-reason"]').text()).toBe('Cliques caíram 42%')
+    expect(card.text()).toContain('Nota da IA: 88')
+    expect(card.text()).toContain('Meta description longa')
+    expect(card.find('a[href="/admin/fluxos/execucoes/8"]').text()).toContain('Ver execução')
+  })
+
+  it('traduz position_drop, stale e manual', async () => {
+    queue = {
+      ...queue,
+      pending_refreshes: [
+        pendingRefreshFx({ run_id: 11, reason: 'position_drop' }),
+        pendingRefreshFx({ run_id: 12, reason: 'stale', metrics: null }),
+        pendingRefreshFx({ run_id: 13, reason: 'manual', metrics: null }),
+      ],
+    }
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-refresh="11"]').exists()).toBe(true))
+    expect(w.find('[data-refresh="11"]').text()).toContain('Posição média piorou 3 posições')
+    expect(w.find('[data-refresh="12"]').text()).toContain('Artigo desatualizado')
+    expect(w.find('[data-refresh="13"]').text()).toContain('Atualização pedida manualmente')
+  })
+
+  it('só atualizações pendentes: fila não aparece vazia', async () => {
+    queue = { waiting_runs: [], review_articles: [], pending_refreshes: [pendingRefreshFx()], counts: { waiting_runs: 0, review_articles: 0, pending_refreshes: 1, total: 1 } }
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-refresh="8"]').exists()).toBe(true))
+    expect(w.text()).not.toContain('Fila vazia')
+  })
+
+  it('Aplicar atualização confirma, faz POST apply-refresh e atualiza o contador', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-refresh="8"]').exists()).toBe(true))
+    await w.findAll('[data-refresh="8"] button').find((b) => b.text().includes('Aplicar atualização'))!.trigger('click')
+    await flushPromises()
+    expect(refreshCalls).toEqual([])
+    const dialog = w.findAll('dialog').find((d) => d.text().includes('Aplicar esta atualização?'))!
+    await dialog.findAll('.buttons button').at(-1)!.trigger('click')
+    await vi.waitFor(() => expect(refreshCalls).toEqual(['apply-refresh']))
+    await vi.waitFor(() => expect(w.find('[data-refresh="8"]').exists()).toBe(false))
+    expect(useState<ReviewQueueCounts>('reviewQueueCounts').value?.total).toBe(2)
+  })
+
+  it('Descartar confirma e faz POST discard-refresh', async () => {
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-refresh="8"]').exists()).toBe(true))
+    await w.findAll('[data-refresh="8"] button').find((b) => b.text().includes('Descartar'))!.trigger('click')
+    await flushPromises()
+    const dialog = w.findAll('dialog').find((d) => d.text().includes('Descartar esta atualização?'))!
+    await dialog.findAll('.buttons button').at(-1)!.trigger('click')
+    await vi.waitFor(() => expect(refreshCalls).toEqual(['discard-refresh']))
+  })
+})
 
 describe('fila Para revisar', () => {
   it('estado vazio mostra as duas seções e a mensagem de tranquilidade', async () => {

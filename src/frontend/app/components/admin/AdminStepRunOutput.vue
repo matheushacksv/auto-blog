@@ -69,17 +69,34 @@ const tokens = computed(() => (props.run.input_tokens || props.run.output_tokens
         <strong>{{ output.score ?? '–' }}</strong><span>/100</span>
         <span class="verdict" :class="{ ok: output.approved, bad: !output.approved }">{{ output.approved ? 'Aprovado' : 'Reprovado' }}</span>
       </p>
-      <template v-if="output.slop">
-        <p class="meta" data-testid="review-slop">
-          Nota da IA: {{ output.slop.llm_score ?? '–' }} · Penalidade por clichês: −{{ output.slop.penalty ?? 0 }} · Nota final: {{ output.score ?? '–' }}
-        </p>
-        <template v-if="output.slop.hits?.length">
-          <p class="issues-title">Clichês de IA</p>
-          <ul class="issues" data-testid="review-slop-hits">
-            <li v-for="(hit, i) in output.slop.hits" :key="i">{{ hit.phrase }} ({{ hit.count ?? 0 }}×)</li>
-          </ul>
-        </template>
+      <dl v-if="output.penalties" class="score-breakdown" data-testid="review-score-breakdown">
+        <div><dt>Nota da IA</dt><dd>{{ output.slop?.llm_score ?? '–' }}</dd></div>
+        <div><dt>−clichês</dt><dd>−{{ output.penalties.slop ?? 0 }}</dd></div>
+        <div><dt>−sem fonte</dt><dd>−{{ output.penalties.fact_check ?? 0 }}</dd></div>
+        <div><dt>−sem experiência</dt><dd>−{{ output.penalties.experience ?? 0 }}</dd></div>
+        <div><dt>−tema duplicado</dt><dd>−{{ output.penalties.duplicate ?? 0 }}</dd></div>
+        <div class="final"><dt>Nota final</dt><dd>{{ output.score ?? '–' }}</dd></div>
+      </dl>
+      <p v-else-if="output.slop" class="meta" data-testid="review-slop">
+        Nota da IA: {{ output.slop.llm_score ?? '–' }} · Penalidade por clichês: −{{ output.slop.penalty ?? 0 }} · Nota final: {{ output.score ?? '–' }}
+      </p>
+      <template v-if="output.slop?.hits?.length">
+        <p class="issues-title">Clichês de IA</p>
+        <ul class="issues" data-testid="review-slop-hits">
+          <li v-for="(hit, i) in output.slop.hits" :key="i">{{ hit.phrase }} ({{ hit.count ?? 0 }}×)</li>
+        </ul>
       </template>
+      <template v-if="output.fact_check?.unsupported_claims?.length">
+        <p class="issues-title">Afirmações sem fonte</p>
+        <ul class="issues" data-testid="unsupported-claims">
+          <li v-for="(claim, i) in output.fact_check.unsupported_claims" :key="i">{{ claim }}</li>
+        </ul>
+      </template>
+      <p v-if="output.duplicate_of" class="duplicate" data-testid="duplicate-of">
+        Parecido com:
+        <NuxtLink :to="`/artigos/${output.duplicate_of.slug}`">{{ output.duplicate_of.title }}</NuxtLink>
+        <span class="meta">(/artigos/{{ output.duplicate_of.slug }})</span>
+      </p>
       <p v-if="output.feedback" class="feedback">{{ output.feedback }}</p>
       <template v-if="output.issues?.length">
         <p class="issues-title">Pontos a corrigir</p>
@@ -146,6 +163,14 @@ h4 { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: var(--ink); }
 .verdict { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
 .verdict.ok { background: var(--mint); color: var(--forest); }
 .verdict.bad { background: var(--a-danger-bg); color: var(--a-danger); }
+.score-breakdown { display: grid; gap: 5px; margin: 4px 0; padding: 10px 12px; border-radius: 8px; background: #f6f7f5; font-size: 12.5px; }
+.score-breakdown div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.score-breakdown dt { color: var(--muted); }
+.score-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 650; }
+.score-breakdown .final { margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--line); color: var(--ink); }
+.duplicate { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.duplicate a { color: var(--forest); font-weight: 650; text-decoration: underline; }
+.duplicate .meta { margin-left: 4px; }
 .feedback { margin: 0; font-size: 13.5px; white-space: pre-wrap; }
 .approval-decision { margin: 0; font-size: 14px; }
 .approval-decision strong { color: var(--ink); }

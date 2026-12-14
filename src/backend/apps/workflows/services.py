@@ -31,7 +31,7 @@ def _workflows():
 
 
 def _runs():
-    return WorkflowRun.objects.select_related("workflow", "article")
+    return WorkflowRun.objects.select_related("workflow", "article", "target_article")
 
 
 def list_workflows_service(user):
@@ -127,7 +127,7 @@ def _save_workflow(workflow, data):
             raise InvalidData(str(exc), code=exc.type, field="cron_expression") from exc
     for field, value in data.items():
         setattr(workflow, field, value)
-    if workflow.cron_expression and not workflow.topics:
+    if workflow.cron_expression and not workflow.topics and workflow.mode == Workflow.Mode.NEW:
         raise InvalidData("recurring workflows need at least one topic",
                           code="recurring_needs_topics", field="cron_expression")
     if {"cron_expression", "is_active"} & data.keys():
@@ -202,24 +202,46 @@ def _choose_topic(workflow):
     return random.choice(candidates or workflow.topics)[:300]
 
 
-def enqueue_run(workflow, *, trigger, scheduled_for, topic="", user=None):
+def enqueue_run(workflow, *, trigger, scheduled_for, topic="", user=None, article_id=None):
+    from apps.workflows.refresh import pick_refresh_target
+
     steps = [_snapshot_step(step) for step in workflow.steps.select_related("agent")]
     _validate_steps(steps)
+    fields = {
+        "workflow": workflow, "trigger": trigger, "scheduled_for": scheduled_for, "created_by": user,
+        "workflow_steps": steps, "context": {"visits": {}},
+        "workflow_defaults": {"category_id": workflow.category_id, "default_tags": workflow.default_tags},
+    }
+    if workflow.mode == Workflow.Mode.REFRESH:
+        picked = pick_refresh_target(article_id)
+        if picked is None:
+            now = timezone.now()
+            return WorkflowRun.objects.create(
+                **fields, topic=topic, status=Status.SUCCEEDED, outcome=WorkflowRun.Outcome.NOTHING_TO_REFRESH,
+                started_at=now, finished_at=now,
+            )
+        article, context = picked
+        fields["context"] = {"visits": {}, **context}
+        return WorkflowRun.objects.create(
+            **fields, topic=topic or article.title, current_step=steps[0]["key"], target_article=article,
+        )
     return WorkflowRun.objects.create(
-        workflow=workflow, trigger=trigger, topic=topic or _choose_topic(workflow), scheduled_for=scheduled_for,
-        created_by=user, current_step=steps[0]["key"], workflow_steps=steps, context={"visits": {}},
-        workflow_defaults={"category_id": workflow.category_id, "default_tags": workflow.default_tags},
+        **fields, topic=topic or _choose_topic(workflow), current_step=steps[0]["key"],
     )
 
 
 @transaction.atomic
-def create_run_service(user, workflow_id, topic="", scheduled_for: datetime | None = None):
+def create_run_service(user, workflow_id, topic="", scheduled_for: datetime | None = None, article_id=None):
     workflow = _locked_workflow(user, workflow_id)
     if not workflow.is_active:
         raise InvalidData("workflow is inactive", code="workflow_inactive")
+    if article_id is not None and workflow.mode != Workflow.Mode.REFRESH:
+        raise InvalidData(
+            "article_id only applies to refresh workflows", code="article_not_refreshable", field="article_id"
+        )
     return enqueue_run(
         workflow, trigger=Trigger.SCHEDULED if scheduled_for else Trigger.MANUAL,
-        topic=topic, scheduled_for=scheduled_for or timezone.now(), user=user,
+        topic=topic, scheduled_for=scheduled_for or timezone.now(), user=user, article_id=article_id,
     )
 
 
@@ -346,15 +368,26 @@ def _waiting_until(output):
     return value
 
 
-def _counts(waiting_runs, review_articles):
-    return {"waiting_runs": waiting_runs, "review_articles": review_articles, "total": waiting_runs + review_articles}
+def _counts(waiting_runs, review_articles, pending_refreshes=0):
+    return {
+        "waiting_runs": waiting_runs, "review_articles": review_articles, "pending_refreshes": pending_refreshes,
+        "total": waiting_runs + review_articles + pending_refreshes,
+    }
+
+
+def _pending_refresh_runs():
+    """Runs de atualização que terminaram sem publicar: o texto novo espera o admin aplicar ou descartar."""
+    return WorkflowRun.objects.filter(
+        status=Status.SUCCEEDED, outcome=WorkflowRun.Outcome.REVIEW, target_article__isnull=False,
+        context__pending_refresh=True,
+    )
 
 
 def review_queue_counts_service(user):
     ensure_staff(user)
     waiting_runs = WorkflowRun.objects.filter(status=Status.WAITING).count()
     review_articles = Article.objects.filter(status=Article.Status.REVIEW).count()
-    return _counts(waiting_runs, review_articles)
+    return _counts(waiting_runs, review_articles, _pending_refresh_runs().count())
 
 
 def review_queue_service(user):
@@ -421,8 +454,59 @@ def review_queue_service(user):
             "updated_at": article.updated_at,
         })
 
+    pending_refreshes = []
+    for run in _pending_refresh_runs().select_related("workflow", "target_article").order_by("finished_at", "pk"):
+        article = run.context.get("article") or {}
+        refresh = run.context.get("refresh") or {}
+        review = _review_ref(run.context) or {"score": None, "issues": []}
+        pending_refreshes.append({
+            "run_id": run.pk,
+            "workflow": {"id": run.workflow_id, "name": run.workflow.name},
+            "target_article": {
+                "id": run.target_article.pk, "slug": run.target_article.slug, "title": run.target_article.title,
+                "status": run.target_article.status,
+            },
+            "reason": refresh.get("reason"),
+            "metrics": refresh.get("metrics"),
+            "article": {
+                "title": str(article.get("title") or ""),
+                "excerpt": str(article.get("excerpt") or ""),
+                "word_count": len(str(article.get("content") or "").split()),
+            },
+            "last_review": review,
+            "finished_at": run.finished_at,
+        })
+
     return {
         "waiting_runs": waiting_runs,
         "review_articles": review_articles,
-        "counts": _counts(len(waiting_runs), len(review_articles)),
+        "pending_refreshes": pending_refreshes,
+        "counts": _counts(len(waiting_runs), len(review_articles), len(pending_refreshes)),
     }
+
+
+def _pending_refresh_run(user, run_id):
+    run = get_run_service(user, run_id, lock=True)
+    if run.status != Status.SUCCEEDED or run.target_article_id is None or not run.context.get("pending_refresh"):
+        raise Conflict("run has no pending refresh", code="run_not_pending_refresh")
+    return run
+
+
+@transaction.atomic
+def apply_refresh_service(user, run_id):
+    from apps.workflows.refresh import apply_refresh
+
+    run = _pending_refresh_run(user, run_id)
+    run.article = apply_refresh(run)
+    run.outcome = WorkflowRun.Outcome.PUBLISHED
+    run.save(update_fields=["article", "outcome", "context"])
+    return get_run_service(user, run_id)
+
+
+@transaction.atomic
+def discard_refresh_service(user, run_id):
+    run = _pending_refresh_run(user, run_id)
+    run.context["pending_refresh"] = False
+    run.outcome = None
+    run.save(update_fields=["outcome", "context"])
+    return get_run_service(user, run_id)

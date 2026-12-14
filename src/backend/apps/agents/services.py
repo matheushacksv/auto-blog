@@ -19,6 +19,7 @@ from apps.articles.models import Article, Category
 from apps.articles.schemas import ArticleIn
 from apps.articles.services import create_article_service, internal_link_candidates
 from apps.credentials.services import get_api_key, has_credential
+from apps.search_console.analytics import topic_opportunities
 from core.exceptions import Conflict, InvalidData, NotFound, ServiceError
 from core.permissions import ensure_staff
 from core.text import make_excerpt
@@ -297,6 +298,7 @@ def build_brief(job: GenerationJob) -> WritingBrief:
         category=agent.category.name if agent.category else None,
         avoid_titles=avoid,
         internal_links=internal_link_candidates(),
+        topic_opportunities=[] if job.topic else topic_opportunities(),
     )
 
 

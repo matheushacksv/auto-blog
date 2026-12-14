@@ -38,6 +38,7 @@ class StepOut(StepIn):
 class WorkflowPatch(Schema):
     name: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=300)
+    mode: Literal["new", "refresh"] | None = None
     is_active: bool | None = None
     topics: list[str] | None = None
     category_id: int | None = None
@@ -64,6 +65,7 @@ class WorkflowPatch(Schema):
 class WorkflowIn(WorkflowPatch):
     name: str = Field(max_length=100)
     description: str = ""
+    mode: Literal["new", "refresh"] = "new"
     is_active: bool = True
     topics: list[str] = Field(default_factory=list)
     default_tags: list[str] = Field(default_factory=list)
@@ -86,6 +88,17 @@ class ArticleRefOut(Schema):
 class WorkflowRunListOut(ModelSchema):
     workflow: WorkflowRefOut
     article: ArticleRefOut | None
+    target_article: ArticleRefOut | None
+    refresh_reason: str | None
+    pending_refresh: bool
+
+    @staticmethod
+    def resolve_refresh_reason(obj):
+        return (obj.context.get("refresh") or {}).get("reason")
+
+    @staticmethod
+    def resolve_pending_refresh(obj):
+        return bool(obj.context.get("pending_refresh"))
 
     class Meta:
         model = WorkflowRun
@@ -108,6 +121,16 @@ class WorkflowRunOut(WorkflowRunListOut):
     steps: list[StepRunOut]
     workflow_steps: list[StepOut]
     final_score: int | None
+    refresh: dict | None
+    previous_article: dict | None
+
+    @staticmethod
+    def resolve_refresh(obj):
+        return obj.context.get("refresh")
+
+    @staticmethod
+    def resolve_previous_article(obj):
+        return obj.context.get("previous_article")
 
     @staticmethod
     def resolve_final_score(obj):
@@ -129,7 +152,7 @@ class WorkflowBaseOut(ModelSchema):
     class Meta:
         model = Workflow
         fields = [
-            "id", "name", "description", "is_active", "topics", "default_tags", "cron_expression",
+            "id", "name", "description", "mode", "is_active", "topics", "default_tags", "cron_expression",
             "next_run_at", "created_at", "updated_at",
         ]
 
@@ -192,6 +215,7 @@ class WorkflowTemplateOut(Schema):
 class WorkflowRunIn(Schema):
     topic: str = Field(default="", max_length=300)
     scheduled_for: datetime | None = None
+    article_id: int | None = None
 
     @model_validator(mode="after")
     def normalize(self) -> Self:
@@ -279,10 +303,23 @@ class ReviewArticleOut(Schema):
 class ReviewCountsOut(Schema):
     waiting_runs: int
     review_articles: int
+    pending_refreshes: int = 0
     total: int
+
+
+class PendingRefreshOut(Schema):
+    run_id: int
+    workflow: WorkflowRefOut
+    target_article: ArticleRefOut
+    reason: str | None
+    metrics: dict | None
+    article: WaitingArticleOut
+    last_review: ReviewLastOut
+    finished_at: datetime | None
 
 
 class ReviewQueueOut(Schema):
     waiting_runs: list[WaitingRunOut]
     review_articles: list[ReviewArticleOut]
+    pending_refreshes: list[PendingRefreshOut] = []
     counts: ReviewCountsOut

@@ -102,7 +102,7 @@ class TagOut(ModelSchema):
 
 ARTICLE_LIST_FIELDS = [
     "id", "title", "slug", "excerpt", "cover_image_url",
-    "reading_time", "status", "origin", "published_at",
+    "reading_time", "status", "origin", "published_at", "refreshed_at",
 ]
 
 

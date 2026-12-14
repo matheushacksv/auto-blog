@@ -137,6 +137,9 @@ class ApiClient(Client):
     def patch(self, path, data=None, **kw):
         return self._call("patch", path, data, **kw)
 
+    def put(self, path, data=None, **kw):
+        return self._call("put", path, data, **kw)
+
     def delete(self, path, data=None, **kw):
         return self._call("delete", path, data, **kw)
 

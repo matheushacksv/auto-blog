@@ -86,6 +86,17 @@ def retry_run(request, run_id: int):
     return services.retry_run_service(request.auth, run_id)
 
 
+@router.post("/workflow-runs/{run_id}/apply-refresh", response=WorkflowRunOut)
+def apply_refresh(request, run_id: int):
+    """Aplica ao artigo publicado o texto novo de uma atualização que terminou sem publicar."""
+    return services.apply_refresh_service(request.auth, run_id)
+
+
+@router.post("/workflow-runs/{run_id}/discard-refresh", response=WorkflowRunOut)
+def discard_refresh(request, run_id: int):
+    return services.discard_refresh_service(request.auth, run_id)
+
+
 @router.post("/workflows/runs/{run_id}/approval", response=WorkflowRunOut)
 def decide_approval(request, run_id: int, data: ApprovalIn):
     return services.decide_approval_service(

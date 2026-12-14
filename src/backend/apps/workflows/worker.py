@@ -19,7 +19,9 @@ from apps.articles.services import create_article_service, internal_link_candida
 from apps.credentials.services import get_api_key
 from apps.media.services import store_media
 from apps.workflows.catalog import KINDS
+from apps.search_console.analytics import topic_opportunities
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
+from apps.workflows.refresh import apply_refresh
 from apps.workflows.runner import StepRequest, StepResult, StepRunner, get_runner
 from apps.workflows.services import Status, Trigger, enqueue_run, run_category_id
 from apps.workflows.transitions import next_step
@@ -141,7 +143,7 @@ def apply_approval_decision(run, step, attempt, now, *, action, decision, decide
     if action in {"reject", "timeout_review"}:
         saved_status = "draft" if action == "reject" else "review"
         if run.article_id is None:
-            _save_article(run, saved_status)
+            _finish_unpublished(run, saved_status)
         else:
             article = Article.objects.filter(pk=run.article_id).first()
             if article is not None:
@@ -195,7 +197,7 @@ def apply_approval_decision(run, step, attempt, now, *, action, decision, decide
     run.error = run.error_code = ""
     if target is None:
         if run.article_id is None and context.get("article"):
-            _save_article(run, "review")
+            _finish_unpublished(run, "review")
         run.status = Status.SUCCEEDED
         run.finished_at = now
     else:
@@ -283,6 +285,7 @@ def _run_step(run, step, runner):
         topic=run.topic, api_key=api_key, agent=agent,
         avoid_titles=list(recent_articles.order_by("-created_at").values_list("title", flat=True)[:AVOID_TITLES_LIMIT]),
         internal_links=internal_link_candidates(),
+        topic_opportunities=[] if run.topic or run.target_article_id else topic_opportunities(),
     ))
 
 
@@ -301,6 +304,29 @@ def _save_article(run, status):
     payload["cover_image_url"] = run.context.get("cover_image_url")
     run.article = create_article_service(author, **payload)
     run.outcome = status
+
+
+def _finish_unpublished(run, status):
+    """Fim do run sem a etapa de publicação. Nos fluxos de atualização o artigo publicado não muda:
+    o texto novo fica no contexto, esperando o admin aplicar pela fila de revisão."""
+    if run.target_article_id is None:
+        _save_article(run, status)
+    elif status == "draft":  # rejeitado na aprovação manual: nada a aplicar
+        run.outcome = None
+    else:
+        run.context["pending_refresh"] = True
+        run.outcome = WorkflowRun.Outcome.REVIEW
+
+
+def _publish_refresh(run, status):
+    target = run.target_article
+    refreshed = status == "published"
+    if refreshed:
+        run.article = apply_refresh(run)
+        run.outcome = WorkflowRun.Outcome.PUBLISHED
+    else:
+        _finish_unpublished(run, "review")
+    return {"article_id": target.pk, "slug": target.slug, "status": target.status, "refreshed": refreshed}
 
 
 def _advance(run, step, attempt, result):
@@ -340,6 +366,8 @@ def _advance(run, step, attempt, result):
                 **{key: output[key] for key in ("score", "approved", "feedback")},
                 "issues": output.get("issues", []),
             }
+        case StepKind.PUBLISH if run.target_article_id is not None:
+            output = _publish_refresh(run, step["config"].get("status", "published"))
         case StepKind.PUBLISH:
             _save_article(run, step["config"].get("status", "published"))
             output = {"article_id": run.article_id, "slug": run.article.slug, "status": run.article.status}
@@ -370,7 +398,7 @@ def _advance(run, step, attempt, result):
     run.error = run.error_code = ""
     if target is None:
         if run.article_id is None and context.get("article"):
-            _save_article(run, "review")
+            _finish_unpublished(run, "review")
         run.status = Status.SUCCEEDED
         run.finished_at = attempt.finished_at
     run.save()

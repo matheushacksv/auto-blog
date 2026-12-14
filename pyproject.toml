@@ -22,6 +22,7 @@ dependencies = [
     "django-ninja-jwt>=5.4.5",
     "django-storages[s3]>=1.14.6",
     "email-validator>=2.4.0",
+    "google-auth>=2.63.6",
     "gunicorn>=27.0.1",
     "openai>=3.66.0",
     "pgvector>=0.5.1",
@@ -29,6 +30,7 @@ dependencies = [
     "psycopg[binary]>=3.3.10",
     "pypdfium2>=4.30",
     "python-decouple>=3.8",
+    "requests>=2.34.2",
     "whitenoise>=6.12.0",
 ]
 

@@ -5,15 +5,17 @@ from difflib import SequenceMatcher
 from django.db import transaction
 
 from apps.articles.models import Article, ArticleVersion
+from apps.personas.models import Persona
 from core.exceptions import Conflict, NotFound
 from core.permissions import ensure_staff
 
 RETENTION = 50
-FIELDS = ("title", "excerpt", "meta_description", "tags", "cover_url")
+FIELDS = ("title", "excerpt", "meta_description", "tags", "cover_url", "persona_id")
 
 
 def snapshot(article):
     return {
+        "persona_id": article.persona_id,
         "title": article.title, "excerpt": article.excerpt, "meta_description": article.meta_description,
         "content": article.content, "tags": sorted(tag.name for tag in article.tags.all()),
         "cover_url": article.cover_image_url, "status": article.status,
@@ -24,6 +26,9 @@ def snapshot(article):
 def record_version(article, source, user=None, note=""):
     article = Article.objects.select_for_update().get(pk=article.pk)
     data = snapshot(article)
+    # Preserva os hashes das versões anteriores à criação das personas.
+    if data["persona_id"] is None:
+        del data["persona_id"]
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     latest = article.versions.only("number", "content_hash").first()
     if latest and latest.content_hash == digest:
@@ -99,6 +104,8 @@ def restore_version_service(user, slug, number):
     article = _article(user, slug, lock=True)
     version = _version(article, number)
     data = {name: getattr(version, name) for name in (*FIELDS, "content")}
+    if version.persona_id and not Persona.objects.filter(pk=version.persona_id).exists():
+        data["persona_id"] = None
     current = snapshot(article)
     if all(value == current[name] for name, value in data.items()):
         raise Conflict("version is current", code="version_is_current")

@@ -1,8 +1,16 @@
+import type { PersonaSummary } from './personas'
+
 // Espelho dos schemas do backend (apps/articles/schemas.py e apps/users/schemas.py).
 
 export interface Author {
   id: number
   name: string
+  /** Campos de persona: ausentes em backends antigos (tratar como vazios). */
+  slug?: string | null
+  role?: string
+  avatar_url?: string | null
+  bio?: string
+  kind?: 'persona' | 'user'
 }
 
 export interface Category {
@@ -48,6 +56,8 @@ export interface ArticleDetail extends ArticleListItem {
   sources: string[]
   /** Última atualização editorial por um fluxo de refresh. */
   refreshed_at?: string | null
+  /** Só no admin: persona que assina o artigo. */
+  persona?: PersonaSummary | null
 }
 
 export interface Testimonial {

@@ -6,6 +6,7 @@
  * aparecem no topo e na etapa afetada.
  */
 import type { Agent, AgentCategory } from '~~/shared/types/agents'
+import type { Persona } from '~~/shared/types/personas'
 import type {
   WorkflowDetail, WorkflowKind, WorkflowProblem, WorkflowStepKind, WorkflowTemplate,
 } from '~~/shared/types/workflows'
@@ -48,6 +49,8 @@ const pickerAt = ref<number | null>(null)
 const picker = ref<HTMLDialogElement>()
 const settings = ref<HTMLElement>()
 const publication = ref<HTMLDetailsElement>()
+const signature = ref<HTMLDetailsElement>()
+const signatureOpen = ref(form.persona_mode !== 'none')
 const schedule = ref<HTMLDetailsElement>()
 const side = ref<HTMLElement>()
 const map = ref<HTMLElement>()
@@ -100,6 +103,16 @@ const pickerKinds = computed(() => {
   const ordered = KIND_ORDER.map((k) => catalog.value.find((sk) => sk.kind === k)).filter((k): k is WorkflowStepKind => !!k)
   const extra = catalog.value.filter((k) => !KIND_ORDER.includes(k.kind))
   return [...ordered, ...extra]
+})
+
+// Personas para a seção "Assinatura". Sem o endpoint (backend antigo) a seção fica só com "Sem persona".
+const personas = ref<Persona[]>([])
+onMounted(async () => {
+  try {
+    personas.value = await api.get<Persona[]>('/personas')
+  } catch {
+    // Seção acessória: o fluxo continua editável sem a lista.
+  }
 })
 
 const categoryOptions = computed(() => props.categories.map((c) => ({ value: c.id, label: c.name })))
@@ -214,12 +227,13 @@ function selectFirstError() {
   if (fields.length) {
     selected.value = null
     if (publication.value) publication.value.open = true
+    if (signature.value && (formErrors.value.persona_id || formErrors.value.persona_category_id)) signature.value.open = true
     if (schedule.value) schedule.value.open = true
   } else if (indexes.length) selected.value = indexes[0]!
 }
 
 function validate(): boolean {
-  const errs = validateWorkflowForm(form, catalog.value)
+  const errs = validateWorkflowForm(form, catalog.value, personas.value)
   formErrors.value = errs.form
   stepErrors.value = errs.steps
   if (Object.keys(errs.form).length || Object.keys(errs.steps).length) {
@@ -409,6 +423,21 @@ const createdLabel = computed(() => {
                   <AdminTagsInput v-model="form.default_tags" placeholder="Digite uma tag e tecle Enter" />
                 </AdminField>
               </div>
+            </div>
+          </details>
+
+          <details ref="signature" :open="signatureOpen" @toggle="signatureOpen = ($event.target as HTMLDetailsElement).open">
+            <summary>Assinatura</summary>
+            <div class="stack">
+              <AdminWorkflowSignature
+                v-model:mode="form.persona_mode"
+                v-model:persona-id="form.persona_id"
+                v-model:persona-category-id="form.persona_category_id"
+                :category-id="form.category_id"
+                :categories="categories"
+                :personas="personas"
+                :errors="formErrors"
+              />
             </div>
           </details>
 

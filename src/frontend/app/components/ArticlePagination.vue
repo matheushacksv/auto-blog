@@ -1,7 +1,8 @@
 <script setup lang="ts">
-const props = defineProps<{ page: number; total: number; category?: string }>()
+/** `basePath` troca a listagem de artigos por outra página (ex.: a de um autor), com `?pagina=`. */
+const props = defineProps<{ page: number; total: number; category?: string; basePath?: string }>()
 
-const linkTo = (page: number) => listingLink(props.category, page)
+const linkTo = (page: number) => (props.basePath ? (page > 1 ? `${props.basePath}?pagina=${page}` : props.basePath) : listingLink(props.category, page))
 </script>
 
 <template>

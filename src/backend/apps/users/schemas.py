@@ -13,6 +13,12 @@ class UserOut(ModelSchema):
 
 
 class AuthorOut(ModelSchema):
+    slug: str | None = None
+    role: str = ""
+    avatar_url: str | None = None
+    bio: str = ""
+    kind: Literal["persona", "user"] = "user"
+
     class Meta:
         model = User
         fields = ["id", "name"]

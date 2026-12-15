@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import type { AuthorSitemapItem } from '../../shared/types/personas'
 import type {
   ArticleDetail,
   ArticleListItem,
@@ -44,6 +45,8 @@ export function backend(event: H3Event) {
     get,
     allArticles,
     categories: () => get<Category[]>('/api/categories'),
+    /** Personas com artigo publicado; backend sem o endpoint (404) = sem autores. */
+    authors: () => get<AuthorSitemapItem[]>('/api/authors').catch(() => [] as AuthorSitemapItem[]),
     testimonials: () => get<Testimonial[]>('/api/testimonials'),
     article: (slug: string) => get<ArticleDetail>(`/api/articles/${encodeURIComponent(slug)}`),
     testimonial: (slug: string) => get<TestimonialDetail>(`/api/testimonials/${encodeURIComponent(slug)}`),

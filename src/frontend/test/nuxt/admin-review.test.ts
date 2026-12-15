@@ -222,6 +222,26 @@ describe('capa e prévia no painel', () => {
     expect(stored.payload).toMatchObject({ title: 'Artigo da IA', cover_image_url: 'https://cdn.test/capa-run.webp', sources: ['https://fonte.test/a'], author_name: 'Ana Souza' })
   })
 
+  it('mostra "Assinado por" com a persona e a prévia leva nome, cargo e avatar dela', async () => {
+    localStorage.clear()
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    runDetail.persona = { id: 7, name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora', avatar_url: 'https://cdn.test/ana.webp' }
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(w.find('[data-testid="run-persona"]').text()).toContain('Assinado por: Ana Paula'))
+    expect(w.find('[data-testid="run-persona"] img').attributes('src')).toBe('https://cdn.test/ana.webp')
+    await w.findAll('button').find((b) => b.text().includes('Ver no blog'))!.trigger('click')
+    const stored = JSON.parse(localStorage.getItem('ge-blog-preview:run-5')!)
+    expect(stored.payload).toMatchObject({ author_name: 'Ana Paula', author_role: 'Consultora', author_avatar_url: 'https://cdn.test/ana.webp' })
+  })
+
+  it('sem persona na execução, não mostra a assinatura', async () => {
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(w.find('[data-testid="review-cover"]').exists()).toBe(true))
+    expect(w.find('[data-testid="run-persona"]').exists()).toBe(false)
+  })
+
   it('mostra o placeholder sem capa', async () => {
     runDetail.steps = runDetail.steps.filter((s) => s.kind !== 'image')
     const w = await mountReview()

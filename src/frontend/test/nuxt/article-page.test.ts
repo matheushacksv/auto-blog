@@ -66,7 +66,7 @@ describe('/artigos/[slug]', () => {
     expect(w.find('h1').text()).toBe('Follow-up que funciona')
     expect(w.find('.lead').text()).toBe('Quantas tentativas fazer antes de desistir de um lead.')
     expect(w.find('.author-name').text()).toBe('Por Equipe')
-    expect(w.find('.avatar').text()).toBe('E')
+    expect(w.find('.author-avatar').text()).toBe('E')
     expect(w.find('.byline').text()).toContain('4 min de leitura')
     expect(w.findAll('.share')).toHaveLength(2)
   })

@@ -16,11 +16,18 @@ export interface BlogPreviewPayload {
   category: { name: string; slug: string } | null
   sources: string[]
   author_name: string
+  /** Persona que vai assinar (a prévia só mostra; não linka a página do autor). */
+  author_role?: string
+  author_avatar_url?: string | null
   /** ISO do momento em que a prévia foi gerada. */
   created_at: string
 }
 
-export type BlogPreviewInput = Omit<BlogPreviewPayload, 'created_at' | 'author_name'> & { author_name?: string | null }
+export type BlogPreviewInput = Omit<BlogPreviewPayload, 'created_at' | 'author_name' | 'author_role' | 'author_avatar_url'> & {
+  author_name?: string | null
+  author_role?: string | null
+  author_avatar_url?: string | null
+}
 
 interface Stored { saved_at: number; payload: BlogPreviewPayload }
 
@@ -37,6 +44,8 @@ export function buildPreviewPayload(input: BlogPreviewInput, now = Date.now()): 
     category: input.category ?? null,
     sources: [...(input.sources ?? [])],
     author_name: input.author_name?.trim() || 'Grupo Enriquecedor',
+    author_role: input.author_role?.trim() || '',
+    author_avatar_url: input.author_avatar_url || null,
     created_at: new Date(now).toISOString(),
   }
 }
@@ -97,7 +106,7 @@ export function previewArticle(p: BlogPreviewPayload): ArticleDetail {
     published_at: p.created_at,
     created_at: p.created_at,
     updated_at: p.created_at,
-    author: { id: 0, name: p.author_name },
+    author: { id: 0, name: p.author_name, role: p.author_role ?? '', avatar_url: p.author_avatar_url ?? null },
     category: p.category ? { id: 0, name: p.category.name, slug: p.category.slug, description: '' } : null,
     tags: p.tags.map((name, i) => ({ id: i, name, slug: slugify(name) })),
     sources: p.sources,

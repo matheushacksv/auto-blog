@@ -17,6 +17,7 @@ from api.endpoints.embeddings import router as embeddings_router
 from api.endpoints.executions import router as executions_router
 from api.endpoints.media import router as media_router
 from api.endpoints.notifications import router as notifications_router
+from api.endpoints.personas import router as personas_router
 from api.endpoints.search_console import router as search_console_router
 from api.endpoints.testimonials import router as testimonials_router
 from api.endpoints.taxonomy import router as taxonomy_router
@@ -44,6 +45,7 @@ api.add_router("/articles", articles_router)
 api.add_router("/testimonials", testimonials_router)
 api.add_router("/media", media_router)
 api.add_router("/notifications", notifications_router)
+api.add_router("/", personas_router)
 api.add_router("/", taxonomy_router)
 api.add_router("/", agents_router)
 api.add_router("/", credentials_router)

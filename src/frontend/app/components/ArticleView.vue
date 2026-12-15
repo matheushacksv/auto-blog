@@ -16,6 +16,7 @@ const props = withDefaults(
 
 const rendered = computed(() => renderArticle(props.article.content ?? ''))
 const lead = computed(() => articleLead(props.article))
+const authorHref = computed(() => authorLink(props.article.author))
 </script>
 
 <template>
@@ -34,9 +35,14 @@ const lead = computed(() => articleLead(props.article))
           <p v-if="lead" class="lead">{{ lead }}</p>
           <div class="byline">
             <div class="author">
-              <span class="avatar" aria-hidden="true">{{ initials(article.author.name) }}</span>
+              <AuthorAvatar :name="article.author.name" :src="article.author.avatar_url" :size="46" />
               <div>
-                <p class="author-name">Por {{ article.author.name }}</p>
+                <p class="author-name">
+                  Por
+                  <NuxtLink v-if="authorHref" :to="authorHref" class="author-link" rel="author">{{ article.author.name }}</NuxtLink>
+                  <template v-else>{{ article.author.name }}</template>
+                  <span v-if="article.author.role" class="author-role">, {{ article.author.role }}</span>
+                </p>
                 <ArticleMeta :published-at="article.published_at" :refreshed-at="article.refreshed_at" :reading-time="article.reading_time" />
               </div>
             </div>
@@ -128,19 +134,10 @@ h1 {
   border-top: 1px solid var(--line);
 }
 .author { display: flex; align-items: center; gap: 14px; }
-.avatar {
-  display: grid;
-  place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 999px;
-  background: var(--forest);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-.author-name { font-size: 15px; font-weight: 600; }
+.author-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.author-link { color: var(--forest); }
+.author-link:hover { color: var(--green-hover); text-decoration: underline; }
+.author-role { font-weight: 400; color: var(--muted); }
 
 .cover-wrap :deep(.cover) { aspect-ratio: 21 / 9; }
 

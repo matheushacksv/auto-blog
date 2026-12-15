@@ -43,3 +43,14 @@ describe('blog-preview', () => {
     expect(a.tags[0]).toMatchObject({ name: 'Vendas B2B', slug: 'vendas-b2b' })
   })
 })
+
+describe('prévia com persona', () => {
+  const input = { title: 'T', excerpt: '', meta_description: '', content: 'c', tags: [], cover_image_url: null, category: null, sources: [] }
+  it('leva cargo e avatar da persona para o autor da prévia', () => {
+    const p = buildPreviewPayload({ ...input, author_name: 'Ana', author_role: ' CEO ', author_avatar_url: 'https://x/a.png' })
+    expect(previewArticle(p).author).toEqual({ id: 0, name: 'Ana', role: 'CEO', avatar_url: 'https://x/a.png' })
+  })
+  it('sem persona, cargo e avatar ficam vazios', () => {
+    expect(previewArticle(buildPreviewPayload(input)).author).toEqual({ id: 0, name: 'Grupo Enriquecedor', role: '', avatar_url: null })
+  })
+})

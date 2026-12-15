@@ -98,6 +98,8 @@ export interface ArticleFormState {
   meta_description: string
   cover_image_url: string
   category_id: number | null
+  /** Persona que assina; `null` = usuário (padrão). */
+  persona_id: number | null
   tags: string[]
   status: ArticleStatus
   /** Valor de datetime-local (horário de São Paulo); '' = sem data. */
@@ -112,6 +114,7 @@ export const emptyArticleForm = (): ArticleFormState => ({
   meta_description: '',
   cover_image_url: '',
   category_id: null,
+  persona_id: null,
   tags: [],
   status: 'draft',
   published_at: '',
@@ -144,6 +147,10 @@ export function buildArticlePayload(form: ArticleFormState, base?: ArticleFormSt
       }
       case 'status':
         out[k] = form.status
+        break
+      case 'persona_id':
+        // Na criação, sem persona é o padrão: não precisa ir no corpo.
+        if (base || form.persona_id != null) out[k] = form.persona_id
         break
       default:
         out[k] = form[k]

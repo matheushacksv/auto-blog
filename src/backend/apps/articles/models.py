@@ -39,6 +39,7 @@ class Article(models.Model):
         AI = "ai", "IA"
 
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="articles")
+    persona = models.ForeignKey("personas.Persona", on_delete=models.SET_NULL, null=True, blank=True, related_name="articles")
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="articles")
     tags = models.ManyToManyField(Tag, blank=True, related_name="articles")
 
@@ -94,6 +95,7 @@ class ArticleVersion(models.Model):
 
     article = models.ForeignKey(Article, on_delete=models.CASCADE, related_name="versions")
     number = models.PositiveIntegerField()
+    persona_id = models.PositiveBigIntegerField(null=True, blank=True)
     title = models.CharField(max_length=200)
     excerpt = models.CharField(max_length=300, blank=True)
     meta_description = models.CharField(max_length=160, blank=True)

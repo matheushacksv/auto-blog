@@ -79,10 +79,7 @@ useHead({
           wordCount: wordCount(article.value?.content),
           datePublished: article.value?.published_at,
           dateModified: article.value?.refreshed_at || article.value?.updated_at,
-          author: {
-            '@type': article.value?.author.name === 'Grupo Enriquecedor' ? 'Organization' : 'Person',
-            name: article.value?.author.name,
-          },
+          author: article.value ? authorPersonLd(article.value.author, absoluteUrl) : undefined,
           publisher: {
             '@type': 'Organization',
             name: 'Grupo Enriquecedor',

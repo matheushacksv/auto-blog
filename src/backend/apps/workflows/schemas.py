@@ -6,8 +6,13 @@ from pydantic import Field, model_validator
 
 from apps.agents.schemas import CreatorOut, JobStatus, _aware, _clean_topics
 from apps.articles.schemas import CategoryOut, _clean_tags
+from apps.personas.models import Persona
+from apps.personas.schemas import CategoryRefOut, PersonaRefOut, RunPersonaOut
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
 from core.text import make_excerpt
+
+
+PersonaMode = Literal["none", "fixed", "random"]
 
 
 class StepIn(Schema):
@@ -42,13 +47,16 @@ class WorkflowPatch(Schema):
     is_active: bool | None = None
     topics: list[str] | None = None
     category_id: int | None = None
+    persona_mode: PersonaMode | None = None
+    persona_id: int | None = None
+    persona_category_id: int | None = None
     default_tags: list[str] | None = None
     cron_expression: str | None = Field(default=None, max_length=100)
     steps: list[StepIn] | None = None
 
     @model_validator(mode="after")
     def normalize(self) -> Self:
-        for field in self.model_fields_set - {"category_id"}:
+        for field in self.model_fields_set - {"category_id", "persona_id", "persona_category_id"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         if self.name is not None:
@@ -63,6 +71,7 @@ class WorkflowPatch(Schema):
 
 
 class WorkflowIn(WorkflowPatch):
+    persona_mode: PersonaMode = "none"
     name: str = Field(max_length=100)
     description: str = ""
     mode: Literal["new", "refresh"] = "new"
@@ -182,6 +191,13 @@ class CoverJobOut(Schema):
 
 
 class WorkflowRunOut(WorkflowRunListOut):
+    persona: RunPersonaOut | None
+
+    @staticmethod
+    def resolve_persona(obj):
+        persona_id = obj.context.get("persona_id")
+        return Persona.objects.filter(pk=persona_id).first() if persona_id else None
+
     cover_image_url: str | None
     cover_job: CoverJobOut | None
     steps: list[StepRunOut]
@@ -212,6 +228,11 @@ class WorkflowRunOut(WorkflowRunListOut):
 
 
 class WorkflowBaseOut(ModelSchema):
+    persona_mode: PersonaMode
+    persona_id: int | None
+    persona_category_id: int | None
+    persona: PersonaRefOut | None
+    persona_category: CategoryRefOut | None
     category: CategoryOut | None
     created_by: CreatorOut | None
     problems: list[ProblemOut]

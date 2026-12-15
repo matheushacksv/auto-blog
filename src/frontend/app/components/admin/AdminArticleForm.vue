@@ -8,6 +8,8 @@ import {
 import { formatDateTime } from '~/utils/admin'
 import { sourceLinks } from '~/utils/article'
 import { counterTone, findPhrase } from '~/utils/analysis'
+import type { Persona } from '~~/shared/types/personas'
+import { compatiblePersonas, personaAllowsCategory } from '~/utils/personas'
 import type { ArticleVersionItem } from '~~/shared/types/versions'
 import type { PanelTab } from '~/components/admin/AdminArticlePanel.vue'
 
@@ -31,6 +33,7 @@ function fromArticle(a: ArticleDetail): ArticleFormState {
     meta_description: a.meta_description,
     cover_image_url: a.cover_image_url ?? '',
     category_id: a.category?.id ?? null,
+    persona_id: a.persona?.id ?? null,
     tags: a.tags.map((t) => t.name),
     status: a.status,
     published_at: isoToLocalInput(a.published_at),
@@ -48,7 +51,7 @@ const deleting = ref(false)
 const askDelete = ref(false)
 
 const { errors, clear, apply: applyError } = useFormErrors([
-  'title', 'slug', 'excerpt', 'meta_description', 'cover_image_url', 'category_id', 'tags', 'status', 'published_at', 'content',
+  'title', 'slug', 'excerpt', 'meta_description', 'cover_image_url', 'category_id', 'persona_id', 'tags', 'status', 'published_at', 'content',
 ])
 
 // ---------- painel Prévia/Análise ----------
@@ -94,6 +97,36 @@ const { data: categories } = await useAsyncData('admin-form-categories', () => a
 const { data: allTags } = await useAsyncData('admin-form-tags', () => api.get<Tag[]>('/tags').catch(() => []), { server: false, default: () => [] })
 const categoryOptions = computed(() => categories.value.map((c) => ({ value: c.id, label: c.name })))
 const tagSuggestions = computed(() => allTags.value.filter((t) => !form.tags.some((x) => x.toLowerCase() === t.name.toLowerCase())).slice(0, 8))
+
+// ---------- persona (assinatura) ----------
+// Sem o endpoint (backend antigo) o select fica só com "Usuário".
+const { data: personas } = await useAsyncData('admin-form-personas', () => api.get<Persona[]>('/personas').catch(() => [] as Persona[]), {
+  server: false,
+  default: () => [] as Persona[],
+})
+const selectedPersona = computed(() => personas.value.find((p) => p.id === form.persona_id) ?? null)
+const personaOptions = computed(() => {
+  const opts = compatiblePersonas(personas.value, form.category_id).map((p) => ({ value: p.id, label: p.name }))
+  const current = selectedPersona.value
+  // A persona atual segue visível mesmo incompatível, para o aviso fazer sentido.
+  if (current && !opts.some((o) => o.value === current.id)) opts.push({ value: current.id, label: current.name })
+  // Lista indisponível: ao menos a persona já gravada no artigo continua selecionável.
+  const stored = saved.value?.persona
+  if (!current && stored && stored.id === form.persona_id) opts.push({ value: stored.id, label: stored.name })
+  return opts
+})
+/** Persona escolhida que o backend recusaria: categoria incompatível, ou inativa e recém-escolhida. */
+const personaProblem = computed(() => {
+  const p = selectedPersona.value
+  if (!p) return ''
+  if (!personaAllowsCategory(p, form.category_id)) {
+    return form.category_id == null
+      ? `${p.name} só assina categorias específicas. Escolha uma categoria ou outra assinatura.`
+      : `${p.name} não assina esta categoria. Escolha outra persona ou "Usuário (padrão)".`
+  }
+  if (!p.is_active && p.id !== baseline.value.persona_id) return `${p.name} está inativa.`
+  return ''
+})
 
 const creatingCategory = ref(false)
 const newCategory = ref('')
@@ -162,6 +195,7 @@ async function save(publish = false) {
   const local: Record<string, string> = {}
   if (!next.title.trim()) local.title = 'Informe o título.'
   if (!next.content.trim()) local.content = 'Escreva o conteúdo do artigo.'
+  if (personaProblem.value) local.persona_id = personaProblem.value
   if (Object.keys(local).length) {
     errors.value = local
     toast.error('Confira os campos destacados.')
@@ -332,6 +366,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               <p v-if="categoryError" class="err" role="alert">{{ categoryError }}</p>
             </div>
             <button v-else type="button" class="linkbtn" @click="creatingCategory = true"><AppIcon name="plus" :size="14" />Nova categoria</button>
+
+            <AdminField label="Assinado por" :error="errors.persona_id || personaProblem" hint="Quem aparece como autor no blog.">
+              <AdminSelect v-model="form.persona_id" :options="personaOptions" placeholder="Usuário (padrão)" @update:model-value="clear('persona_id')" />
+            </AdminField>
 
             <AdminField label="Tags" :error="errors.tags" hint="Até 10. Enter ou vírgula adiciona.">
               <AdminTagsInput v-model="form.tags" :max="10" placeholder="Digite uma tag" />

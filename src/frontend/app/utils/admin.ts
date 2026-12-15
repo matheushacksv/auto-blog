@@ -66,6 +66,7 @@ export const ADMIN_NAV: AdminNavItem[] = [
   { label: 'Categorias', to: '/admin/categorias', icon: 'tag' },
   { label: 'Mídia', to: '/admin/midia', icon: 'image' },
   { label: 'Agentes de IA', to: '/admin/agentes', icon: 'bot' },
+  { label: 'Personas', to: '/admin/personas', icon: 'user-check' },
   { label: 'Fluxos', to: '/admin/fluxos', icon: 'workflow' },
   { label: 'Execuções', to: '/admin/execucoes', icon: 'activity' },
   { label: 'Chaves de API', to: '/admin/chaves', icon: 'key-round' },

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ReviewArticle, ReviewPendingRefresh, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
+import type { RunPersona } from '~~/shared/types/personas'
 import type {
   ApprovalAction, ApprovalArticleInput, ApprovalInput, CoverJob, CoverRegenerateInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
@@ -97,6 +98,8 @@ const coverFailed = ref(false)
 const runSources = ref<string[]>([])
 const runCategory = ref<{ name: string; slug: string } | null>(null)
 const runAuthor = ref('')
+// Persona escolhida no início da execução: assina o artigo quando publicado.
+const runPersona = ref<RunPersona | null>(null)
 watch(coverUrl, () => (coverFailed.value = false))
 
 // ---------- Regerar a capa ----------
@@ -188,6 +191,7 @@ async function openReview(run: ReviewWaitingRun) {
   runSources.value = []
   runCategory.value = null
   runAuthor.value = ''
+  runPersona.value = null
   clear()
   comment.value = ''
   commentError.value = ''
@@ -208,6 +212,7 @@ async function openReview(run: ReviewWaitingRun) {
       if (detail.cover_job?.status === 'pending' || detail.cover_job?.status === 'running') pollCover(run.run_id)
       runSources.value = sourcesFromRunDetail(detail)
       runAuthor.value = detail.created_by?.name ?? ''
+      runPersona.value = detail.persona ?? null
     }
   } catch {
     // Sem o detalhe da execução, o painel continua com título e resumo da fila.
@@ -236,7 +241,9 @@ function openPreviewTab() {
     category: runCategory.value,
     sources: runSources.value,
     // Quem publica é run.created_by -> criador do fluxo -> primeiro staff; sem isso, o admin logado.
-    author_name: runAuthor.value || adminUser.value?.name,
+    author_name: runPersona.value?.name || runAuthor.value || adminUser.value?.name,
+    author_role: runPersona.value?.role,
+    author_avatar_url: runPersona.value?.avatar_url,
   })
   openBlogPreview(`run-${run.run_id}`, payload)
 }
@@ -492,7 +499,13 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
               </div>
               <p v-if="coverError" class="cover-error" role="alert">{{ coverError }}</p>
             </div>
-            <p v-if="runCategory" class="cover-meta">Categoria: {{ runCategory.name }}</p>
+            <p v-if="runCategory || runPersona" class="cover-meta">
+              <span v-if="runCategory">Categoria: {{ runCategory.name }}</span>
+              <span v-if="runPersona" class="signed" data-testid="run-persona">
+                <AuthorAvatar :name="runPersona.name" :src="runPersona.avatar_url" :size="22" />
+                Assinado por: {{ runPersona.name }}
+              </span>
+            </p>
             <p v-if="loadingArticle" class="muted" role="status">Carregando artigo…</p>
             <div class="review-grid" :class="{ previewing }">
             <form class="panel-form" novalidate @submit.prevent>
@@ -709,7 +722,8 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .cover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cover-status { margin: 0; font-size: 13px; color: var(--muted); }
 .cover-error { margin: 0; font-size: 13px; color: var(--a-danger); overflow-wrap: anywhere; }
-.cover-meta { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.cover-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.signed { display: inline-flex; align-items: center; gap: 8px; }
 .review-grid { display: grid; gap: 16px; min-width: 0; }
 .analysis-wrap { min-width: 0; }
 @media (min-width: 1200px) {

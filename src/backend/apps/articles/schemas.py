@@ -6,6 +6,7 @@ from ninja import ModelSchema, Schema
 from pydantic import Field, HttpUrl, model_validator
 
 from apps.articles.models import Article, Category, Tag
+from apps.personas.schemas import PersonaRefOut
 from apps.users.schemas import AuthorOut
 from core.text import make_excerpt
 
@@ -106,8 +107,20 @@ ARTICLE_LIST_FIELDS = [
 ]
 
 
+def _article_author(obj):
+    if obj.persona is None:
+        return obj.author
+    persona = obj.persona
+    return AuthorOut(
+        id=persona.pk, name=persona.name, slug=persona.slug, role=persona.role,
+        bio=persona.bio, avatar_url=persona.avatar_url or None, kind="persona",
+    )
+
+
 class ArticleListOut(ModelSchema):
     author: AuthorOut
+    resolve_author = staticmethod(_article_author)
+    persona: PersonaRefOut | None
     category: CategoryOut | None
     tags: list[TagOut]
     cover_image_url: str | None = None
@@ -124,6 +137,8 @@ class ArticleListOut(ModelSchema):
 # Não herda de ArticleListOut: o Ninja ignora o Meta redefinido em subclasses de ModelSchema.
 class ArticleOut(ModelSchema):
     author: AuthorOut
+    resolve_author = staticmethod(_article_author)
+    persona: PersonaRefOut | None
     category: CategoryOut | None
     tags: list[TagOut]
     cover_image_url: str | None = None
@@ -145,6 +160,7 @@ class ArticleIn(Schema):
     meta_description: str | None = Field(default=None, max_length=160)
     cover_image_url: HttpUrl | None = None
     category_id: int | None = None
+    persona_id: int | None = None
     tags: list[str] = []
     status: ArticleStatus = "draft"
     origin: ArticleOrigin = "human"
@@ -175,6 +191,7 @@ class ArticlePatch(Schema):
     meta_description: str | None = Field(default=None, max_length=160)
     cover_image_url: HttpUrl | None = None
     category_id: int | None = None
+    persona_id: int | None = None
     tags: list[str] | None = None
     status: ArticleStatus | None = None
     published_at: datetime | None = None
@@ -199,6 +216,7 @@ class ArticlePatch(Schema):
 
 
 class ArticleFilters(Schema):
+    author: str | None = None
     search: str | None = None
     category: str | None = Field(default=None, description="slug da categoria")
     tag: str | None = Field(default=None, description="slug da tag")
@@ -288,6 +306,7 @@ class VersionListOut(Schema):
 
 
 class VersionOut(VersionListOut):
+    persona_id: int | None
     excerpt: str
     meta_description: str
     content: str
@@ -297,8 +316,8 @@ class VersionOut(VersionListOut):
 
 class DiffFieldOut(Schema):
     field: str
-    before: str | list[str]
-    after: str | list[str]
+    before: str | list[str] | int | None
+    after: str | list[str] | int | None
 
 
 class DiffLineOut(Schema):

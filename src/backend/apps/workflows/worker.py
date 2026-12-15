@@ -24,12 +24,13 @@ from apps.articles.versions import record_version
 from apps.credentials.services import get_api_key
 from apps.media.services import store_media
 from apps.notifications.services import notify, resolve
+from apps.personas.models import Persona
 from apps.search_console.analytics import topic_opportunities
 from apps.workflows.catalog import KINDS
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
 from apps.workflows.refresh import apply_refresh
 from apps.workflows.runner import StepRequest, StepResult, StepRunner, generate_image, get_runner
-from apps.workflows.services import Status, Trigger, cover_api_key, enqueue_run, run_category_id
+from apps.workflows.services import Status, Trigger, choose_run_persona, cover_api_key, enqueue_run, run_category_id
 from apps.workflows.transitions import advance
 from core.exceptions import InvalidData, ServiceError
 from core.text import make_excerpt
@@ -275,11 +276,13 @@ def claim_next_step(now=None):
         return None
     step = next(step for step in run.workflow_steps if step["key"] == run.current_step)
     run.status = Status.RUNNING
+    if run.started_at is None and run.target_article_id is None:
+        run.context["persona_id"] = choose_run_persona(run)
     run.started_at = run.started_at or now
     run.step_started_at = now
     run.retry_at = None
     run.attempts += 1
-    run.save(update_fields=["status", "started_at", "attempts", "retry_at", "step_started_at"])
+    run.save(update_fields=["context", "status", "started_at", "attempts", "retry_at", "step_started_at"])
     attempt = WorkflowStepRun.objects.create(
         run=run, step_key=step["key"], step_name=step["name"], kind=step["kind"],
         iteration=run.context["visits"].get(step["key"], 0) + 1, started_at=now,
@@ -338,8 +341,11 @@ def _save_article(run, status):
     payload["cover_image_url"] = run.context.get("cover_image_url")
     editor_id = run.context.get("approval_editor_id")
     editor = get_user_model().objects.filter(pk=editor_id).first() if editor_id else None
+    # A escolha vale desde o início do run, mesmo se a persona foi desativada durante a revisão.
+    persona_id = run.context.get("persona_id")
+    persona = Persona.objects.select_for_update().filter(pk=persona_id).first() if persona_id else None
     run.article = create_article_service(
-        author, version_source="approval" if editor_id else "workflow", editor=editor, **payload,
+        author, version_source="approval" if editor_id else "workflow", editor=editor, run_persona=persona, **payload,
     )
     run.outcome = status
 

@@ -21,7 +21,9 @@ import type {
   WorkflowTransition,
   WorkflowVariable,
 } from '~~/shared/types/workflows'
+import type { Persona, PersonaMode } from '~~/shared/types/personas'
 import { cronProblem } from './cron'
+import { effectivePersonaCategory, personaAllowsCategory } from './personas'
 import { PROVIDER_LABEL } from './agents'
 import { slugify } from './markdown'
 
@@ -263,6 +265,9 @@ export interface WorkflowFormState {
   topics: string[]
   category_id: number | null
   default_tags: string[]
+  persona_mode: PersonaMode
+  persona_id: number | null
+  persona_category_id: number | null
   cron_expression: string
   steps: WorkflowFormStep[]
 }
@@ -275,6 +280,9 @@ export const emptyWorkflowForm = (): WorkflowFormState => ({
   topics: [],
   category_id: null,
   default_tags: [],
+  persona_mode: 'none',
+  persona_id: null,
+  persona_category_id: null,
   cron_expression: '',
   steps: [],
 })
@@ -321,6 +329,9 @@ export function workflowToForm(w: WorkflowDetail): WorkflowFormState {
     topics: [...(w.topics ?? [])],
     category_id: w.category?.id ?? null,
     default_tags: [...(w.default_tags ?? [])],
+    persona_mode: w.persona_mode ?? 'none',
+    persona_id: w.persona_id ?? w.persona?.id ?? null,
+    persona_category_id: w.persona_category_id ?? w.persona_category?.id ?? null,
     cron_expression: w.cron_expression ?? '',
     steps: (w.steps ?? []).map((s) => cloneStepForm({
       key: s.key,
@@ -358,6 +369,9 @@ export function templateToForm(template: WorkflowTemplate, kinds: WorkflowStepKi
     topics: [...(w.topics ?? [])],
     category_id: w.category_id ?? null,
     default_tags: [...(w.default_tags ?? [])],
+    persona_mode: w.persona_mode ?? 'none',
+    persona_id: w.persona_id ?? null,
+    persona_category_id: w.persona_category_id ?? null,
     cron_expression: w.cron_expression ?? '',
     steps,
   }
@@ -378,6 +392,10 @@ export function buildWorkflowPayload(form: WorkflowFormState): WorkflowInput {
     topics: [...form.topics],
     category_id: form.category_id,
     default_tags: [...form.default_tags],
+    persona_mode: form.persona_mode,
+    // Só o campo do modo escolhido vale; os outros vão limpos.
+    persona_id: form.persona_mode === 'fixed' ? form.persona_id : null,
+    persona_category_id: form.persona_mode === 'random' ? form.persona_category_id : null,
     cron_expression: form.cron_expression.trim(),
     steps: form.steps.map((s) => ({
       key: s.key.trim(),
@@ -401,7 +419,7 @@ export interface WorkflowFormErrors {
 }
 
 /** Validação local (espelha o 422 do backend) para poupar uma ida ao servidor. */
-export function validateWorkflowForm(form: WorkflowFormState, kinds: WorkflowStepKind[] = []): WorkflowFormErrors {
+export function validateWorkflowForm(form: WorkflowFormState, kinds: WorkflowStepKind[] = [], personas: Persona[] = []): WorkflowFormErrors {
   const formErrors: Record<string, string> = {}
   const steps: Record<number, Record<string, string>> = {}
   const stepErrors = (i: number) => (steps[i] ??= {})
@@ -410,6 +428,14 @@ export function validateWorkflowForm(form: WorkflowFormState, kinds: WorkflowSte
   const cron = cronProblem(form.cron_expression.trim())
   if (cron) formErrors.cron_expression = cron
   else if (form.cron_expression.trim() && !form.topics.length) formErrors.topics = 'Um fluxo agendado precisa de pelo menos um tema.'
+
+  if (form.persona_mode === 'fixed') {
+    const chosen = personas.find((p) => p.id === form.persona_id)
+    if (!form.persona_id) formErrors.persona_id = 'Escolha a persona.'
+    else if (chosen && !personaAllowsCategory(chosen, form.category_id)) formErrors.persona_id = `${chosen.name} não assina a categoria do fluxo.`
+  } else if (form.persona_mode === 'random' && effectivePersonaCategory(form.persona_category_id, form.category_id) == null) {
+    formErrors.persona_category_id = 'Escolha uma categoria para o sorteio (ou defina a categoria do fluxo).'
+  }
 
   if (!form.steps.length) formErrors.steps = 'Adicione pelo menos uma etapa.'
   else if (form.steps.length > 12) formErrors.steps = 'Um fluxo pode ter no máximo 12 etapas.'

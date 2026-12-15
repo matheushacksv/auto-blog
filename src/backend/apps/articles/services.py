@@ -6,6 +6,7 @@ from pgvector.django import CosineDistance
 from apps.articles.embeddings import embed_query
 from apps.articles.models import Article, Category, Tag
 from apps.articles.versions import record_version
+from apps.personas.services import validate_persona
 from core.exceptions import Conflict, InvalidData, NotFound
 from core.permissions import ensure_staff
 from core.text import reading_time, unique_slug
@@ -76,7 +77,7 @@ def _get_or_create_tags(names: list[str]) -> list[Tag]:
 
 
 def _base_queryset() -> QuerySet[Article]:
-    return Article.objects.select_related("author", "category").prefetch_related("tags")
+    return Article.objects.select_related("author", "category", "persona").prefetch_related("tags")
 
 
 def scheduled_filter(now=None) -> Q:
@@ -125,12 +126,15 @@ def list_articles_service(
     status: str | None = None,
     origin: str | None = None,
     ordering: str = "-published_at",
+    author: str | None = None,
 ) -> QuerySet[Article]:
     qs = _visible_queryset(user)
     if status:
         ensure_staff(user)
         # "scheduled" não é um status gravado: é publicado com published_at no futuro
         qs = qs.filter(scheduled_filter()) if status == "scheduled" else qs.filter(status=status)
+    if author:
+        qs = qs.filter(persona__slug=author, status=Article.Status.PUBLISHED, published_at__lte=timezone.now())
     if category:
         qs = qs.filter(category__slug=category)
     if tag:
@@ -198,11 +202,12 @@ def _delete_orphan_tags(tag_ids) -> None:
 
 
 @transaction.atomic
-def create_article_service(user, *, version_source="human", editor=None, **data) -> Article:
+def create_article_service(user, *, version_source="human", editor=None, run_persona=None, **data) -> Article:
     ensure_staff(user)
     tags = data.pop("tags", [])
     article = Article(
         author=user,
+        persona=run_persona,
         category=_resolve_category(data.pop("category_id", None)),
         title=data["title"],
         content=data["content"],
@@ -212,6 +217,9 @@ def create_article_service(user, *, version_source="human", editor=None, **data)
         origin=data.get("origin", Article.Origin.HUMAN),
         reading_time=reading_time(data["content"]),
     )
+    if data.get("persona_id") is not None:
+        validate_persona(data["persona_id"], article.category_id)
+        article.persona_id = data["persona_id"]
     article.slug = unique_slug(data.get("slug") or data["title"], Article.objects.all())
     _apply_status(article, data.get("status", Article.Status.DRAFT), data.get("published_at") or _UNSET)
     article.save()
@@ -228,8 +236,12 @@ def update_article_service(user, article_slug: str, /, *, version_source="human"
         raise NotFound("article not found", code="article_not_found")
 
     tags = data.pop("tags", None)
+    check_persona = "category_id" in data or "persona_id" in data
     if "category_id" in data:
         article.category = _resolve_category(data.pop("category_id"))
+    article.persona_id = data.pop("persona_id", article.persona_id)
+    if check_persona and article.persona_id is not None:
+        validate_persona(article.persona_id, article.category_id)
     if "cover_image_url" in data:
         url = data.pop("cover_image_url")
         article.cover_image_url = str(url) if url else ""

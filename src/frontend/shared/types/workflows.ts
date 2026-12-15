@@ -2,6 +2,7 @@
 // Contrato: docs/fluxos-de-agentes.md.
 import type { CreatedBy, JobStatus } from './admin'
 import type { Agent, AgentCategory } from './agents'
+import type { PersonaMode, PersonaSummary, RunPersona } from './personas'
 import type { PreviousArticle, RefreshReason, RunRefresh } from './search-console'
 
 export type WorkflowKind = 'research' | 'draft' | 'rewrite' | 'image' | 'review' | 'approval' | 'publish'
@@ -91,6 +92,9 @@ export interface WorkflowInput {
   topics?: string[]
   category_id?: number | null
   default_tags?: string[]
+  persona_mode?: PersonaMode
+  persona_id?: number | null
+  persona_category_id?: number | null
   cron_expression?: string
   steps: WorkflowStepInput[]
 }
@@ -135,6 +139,8 @@ export interface WorkflowRunListItem {
   input_tokens: number | null
   output_tokens: number | null
   created_by?: CreatedBy | null
+  /** Persona escolhida no início da execução (`context.persona_id`). */
+  persona?: RunPersona | null
 }
 
 export type WorkflowRun = WorkflowRunListItem
@@ -156,6 +162,12 @@ export interface Workflow {
   topics: string[]
   category: AgentCategory | null
   default_tags: string[]
+  /** Ausentes em backends anteriores às personas. */
+  persona_mode?: PersonaMode
+  persona_id?: number | null
+  persona_category_id?: number | null
+  persona?: PersonaSummary | null
+  persona_category?: AgentCategory | null
   cron_expression: string
   next_run_at: string | null
   /** Disjuntor: falhas definitivas seguidas e, se armou, quando e por quê. */

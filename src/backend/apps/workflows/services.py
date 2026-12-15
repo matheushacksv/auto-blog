@@ -1,3 +1,4 @@
+import logging
 import random
 import re
 from datetime import datetime
@@ -15,19 +16,22 @@ from apps.agents.services import AVOID_TITLES_LIMIT, _resolve_category
 from apps.articles.models import Article, Category
 from apps.credentials.services import get_api_key
 from apps.notifications.services import resolve
+from apps.personas.models import Persona
+from apps.personas.services import compatible_personas, validate_persona
 from apps.workflows import catalog
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStep, WorkflowStepRun
 from apps.workflows.transitions import validate_transitions
 from core.exceptions import Conflict, InvalidData, NotFound, ServiceError
 from core.permissions import ensure_staff
 
+logger = logging.getLogger(__name__)
 Status = GenerationJob.Status
 Trigger = GenerationJob.Trigger
 STEP_KEY = re.compile(r"[a-z][a-z0-9_]{0,39}")
 
 
 def _workflows():
-    return Workflow.objects.select_related("category", "created_by").prefetch_related(
+    return Workflow.objects.select_related("category", "created_by", "persona", "persona_category").prefetch_related(
         Prefetch("steps", queryset=WorkflowStep.objects.select_related("agent")),
         Prefetch("runs", queryset=_runs()[:1], to_attr="latest_runs"),
     )
@@ -141,6 +145,17 @@ def _save_workflow(workflow, data):
             raise InvalidData(str(exc), code=exc.type, field="cron_expression") from exc
     for field, value in data.items():
         setattr(workflow, field, value)
+    if workflow.persona_mode == Workflow.PersonaMode.FIXED:
+        validate_persona(workflow.persona_id, workflow.category_id)
+    else:
+        workflow.persona = None
+    if workflow.persona_mode == Workflow.PersonaMode.RANDOM:
+        if workflow.persona_category_id is None and workflow.category_id is None:
+            raise InvalidData("random persona needs a category", code="category_required", field="persona_category_id")
+        if workflow.persona_category_id is not None and not Category.objects.filter(pk=workflow.persona_category_id).exists():
+            raise InvalidData("category does not exist", code="category_not_found", field="persona_category_id")
+    else:
+        workflow.persona_category = None
     if workflow.cron_expression and not workflow.topics and workflow.mode == Workflow.Mode.NEW:
         raise InvalidData("recurring workflows need at least one topic",
                           code="recurring_needs_topics", field="cron_expression")
@@ -228,7 +243,11 @@ def enqueue_run(workflow, *, trigger, scheduled_for, topic="", user=None, articl
     fields = {
         "workflow": workflow, "trigger": trigger, "scheduled_for": scheduled_for, "created_by": user,
         "workflow_steps": steps, "context": {"visits": {}},
-        "workflow_defaults": {"category_id": workflow.category_id, "default_tags": workflow.default_tags},
+        "workflow_defaults": {
+            "category_id": workflow.category_id, "default_tags": workflow.default_tags,
+            "persona_mode": workflow.persona_mode, "persona_id": workflow.persona_id,
+            "persona_category_id": workflow.persona_category_id,
+        },
     }
     if workflow.mode == Workflow.Mode.REFRESH:
         picked = pick_refresh_target(article_id)
@@ -240,7 +259,7 @@ def enqueue_run(workflow, *, trigger, scheduled_for, topic="", user=None, articl
                 started_at=now, finished_at=now,
             )
         article, context = picked
-        fields["context"] = {"visits": {}, **context}
+        fields["context"] = {"visits": {}, "persona_id": article.persona_id, **context}
         return WorkflowRun.objects.create(
             **fields, topic=topic or article.title, current_step=steps[0]["key"], target_article=article,
         )
@@ -308,6 +327,25 @@ def retry_run_service(user, run_id):
     run.error = run.error_code = ""
     run.save(update_fields=["status", "finished_at", "retry_at", "attempts", "error", "error_code"])
     return run
+
+
+def choose_run_persona(run):
+    defaults = run.workflow_defaults
+    mode = defaults.get("persona_mode", Workflow.PersonaMode.NONE)
+    if mode == Workflow.PersonaMode.NONE:
+        return None
+    if mode == Workflow.PersonaMode.FIXED:
+        persona_id = defaults["persona_id"]
+        if persona_id and compatible_personas(run_category_id(run)).filter(pk=persona_id).exists():
+            return persona_id
+    else:
+        category_id = defaults["persona_category_id"] or defaults["category_id"]
+        if category_id:
+            candidates = list(Persona.objects.filter(is_active=True, categories=category_id).values_list("pk", flat=True))
+            if candidates:
+                return random.choice(candidates)
+    logger.warning("workflow run %s has no eligible %s persona", run.pk, mode)
+    return None
 
 
 def run_category_id(run):

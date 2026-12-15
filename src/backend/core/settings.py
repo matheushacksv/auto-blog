@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.workflows",
     "apps.notifications",
     "apps.testimonials",
+    "apps.personas",
     "apps.media",
     "apps.search_console",
 ]

@@ -140,7 +140,7 @@ class TestCategoryPatch:
 class TestArticleFilters:
     def test_all_optional(self):
         assert ArticleFilters().model_dump() == {
-            "search": None, "category": None, "tag": None, "status": None,
+            "search": None, "category": None, "author": None, "tag": None, "status": None,
             "origin": None, "ordering": "-published_at",
         }
 

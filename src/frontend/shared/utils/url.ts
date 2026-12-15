@@ -8,3 +8,6 @@ export function joinBlogUrl(base: string, path = '/'): string {
   if (/^https?:\/\//i.test(path)) return path
   return `${root}${path.startsWith('/') ? '' : '/'}${path}`
 }
+
+/** Caminho público da página de uma persona. */
+export const authorPath = (slug: string) => `/autores/${encodeURIComponent(slug)}`

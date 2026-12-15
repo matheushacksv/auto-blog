@@ -17,6 +17,11 @@ class StepKind(models.TextChoices):
 
 
 class Workflow(models.Model):
+    class PersonaMode(models.TextChoices):
+        NONE = "none", "Sem persona"
+        FIXED = "fixed", "Fixa"
+        RANDOM = "random", "Aleatória"
+
     class Mode(models.TextChoices):
         NEW = "new", "Criar artigos novos"
         REFRESH = "refresh", "Atualizar artigos existentes"
@@ -27,6 +32,11 @@ class Workflow(models.Model):
     is_active = models.BooleanField(default=True)
     topics = models.JSONField(default=list, blank=True)
     category = models.ForeignKey("articles.Category", on_delete=models.SET_NULL, null=True, blank=True)
+    persona_mode = models.CharField(max_length=10, choices=PersonaMode, default=PersonaMode.NONE)
+    persona = models.ForeignKey("personas.Persona", on_delete=models.SET_NULL, null=True, blank=True)
+    persona_category = models.ForeignKey(
+        "articles.Category", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
     default_tags = models.JSONField(default=list, blank=True)
     cron_expression = models.CharField(max_length=100, blank=True)
     next_run_at = models.DateTimeField(null=True, blank=True)

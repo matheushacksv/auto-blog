@@ -33,7 +33,10 @@ class TestCreate:
         assert body["origin"] == "ai"
         assert body["category"]["slug"] == "python"
         assert [t["name"] for t in body["tags"]] == ["Django", "IA"]
-        assert body["author"] == {"id": body["author"]["id"], "name": "Staff"}
+        assert body["author"] == {
+            "id": body["author"]["id"], "name": "Staff", "slug": None, "role": "",
+            "bio": "", "avatar_url": None, "kind": "user",
+        }
         assert body["excerpt"] and body["meta_description"]
         assert body["cover_image_url"] == "https://img.com/capa.png"
         assert body["published_at"] is None

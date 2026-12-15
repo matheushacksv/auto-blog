@@ -432,7 +432,7 @@ def decide_approval_service(user, run_id, action, comment="", article=None, pers
 
     if article is not None:
         payload = article.model_dump() if hasattr(article, "model_dump") else dict(article)
-        generated = normalize_generated_article(GeneratedArticle.model_validate(payload))
+        generated = normalize_generated_article(GeneratedArticle.model_validate(payload), orient_diagrams=False)
         if generated.model_dump() != run.context.get("article"):
             run.context["approval_editor_id"] = user.pk
             run.context["article"] = generated.model_dump()

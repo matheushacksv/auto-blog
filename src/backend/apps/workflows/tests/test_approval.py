@@ -351,3 +351,23 @@ def test_approval_timeout_approve_converts_to_approved(staff, agent_factory):
     assert run_workflow_tick() == 1
     run.refresh_from_db()
     assert run.status == "succeeded" and run.outcome == "published"
+
+
+def test_reviewer_horizontal_flowchart_is_published_as_is(staff, agent_factory):
+    """A IA tem fluxograma largo convertido para vertical, mas a escolha de quem revisa é mantida."""
+    agent = agent_factory()
+    workflow = make_workflow(staff, [
+        make_step("rascunho", "draft", agent=agent),
+        make_step("aprovacao", "approval"),
+        make_step("publicar", "publish", config={"status": "published"}),
+    ])
+    run = create_run_service(staff, workflow.pk, topic="Django")
+    assert run_workflow_tick() == 1
+    assert run_workflow_tick() == 1
+    nodes = "\n".join(f"  N{i}[Etapa {i}] --> N{i + 1}[Etapa {i + 1}]" for i in range(5))
+    content = f"Abertura.\n\n```mermaid\nflowchart LR\n{nodes}\n```\n\nResumo do fluxo."
+    edited = ApprovalArticleIn.model_validate({"title": "Título", "content": content, "tags": []})
+    decide_approval_service(staff, run.pk, "approve", article=edited)
+    assert run_workflow_tick() == 1
+    run.refresh_from_db()
+    assert "flowchart LR" in run.article.content

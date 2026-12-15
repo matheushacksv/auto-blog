@@ -107,7 +107,9 @@ def apply_refresh(run: WorkflowRun, now=None, *, user=None) -> Article:
     article = Article.objects.select_for_update().filter(pk=run.target_article_id).first()
     if article is None:
         raise InvalidData("the article to refresh no longer exists", code="refresh_target_missing")
-    generated = normalize_generated_article(GeneratedArticle.model_validate(run.context["article"]))
+    generated = normalize_generated_article(
+        GeneratedArticle.model_validate(run.context["article"]), orient_diagrams=False,
+    )
     run.context["previous_article"] = {**article_snapshot(article), "updated_at": article.updated_at.isoformat()}
     article.title = generated.title[:200]
     article.content = generated.content

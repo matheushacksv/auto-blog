@@ -328,7 +328,9 @@ def _run_step(run, step, runner):
 
 def _save_article(run, status):
     author = generated_article_author(run.created_by, run.workflow.created_by)
-    generated = normalize_generated_article(GeneratedArticle.model_validate(run.context["article"]))
+    generated = normalize_generated_article(
+        GeneratedArticle.model_validate(run.context["article"]), orient_diagrams=False,
+    )
     data = ArticleIn(
         title=generated.title[:200], content=generated.content,
         excerpt=make_excerpt(generated.excerpt, 300),
@@ -449,7 +451,11 @@ def _advance(run, step, attempt, result):
             context["sources"] = output.get("sources", [])
         case StepKind.DRAFT | StepKind.REWRITE:
             context.pop("approval_editor_id", None)
-            context["article"] = output["article"]
+            # Normaliza o que a IA escreveu já aqui (inclusive fluxograma largo vira vertical), para a revisão
+            # ver o texto final; depois disso a direção escolhida por quem revisa é respeitada.
+            article = normalize_generated_article(GeneratedArticle.model_validate(output["article"])).model_dump()
+            output = {**output, "article": article}
+            context["article"] = article
         case StepKind.IMAGE:
             media = _store_cover(run, result)
             output = {**output, "cover_image_url": media.url, "media_id": media.pk}

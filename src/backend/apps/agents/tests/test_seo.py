@@ -119,6 +119,11 @@ def test_short_horizontal_flowchart_stays_horizontal():
     assert "flowchart LR" in out
 
 
+def test_reviewed_text_keeps_horizontal_flowchart():
+    out = normalize_generated_article(article(content=_flow("LR", 6)), orient_diagrams=False).content
+    assert "flowchart LR" in out
+
+
 def test_diagram_with_more_than_12_items_is_removed():
     out = normalize_generated_article(article(content=_flow("TD", 13))).content
     assert "```mermaid" not in out and "Resumo do fluxo." in out

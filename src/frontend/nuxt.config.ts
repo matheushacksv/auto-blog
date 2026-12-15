@@ -39,9 +39,11 @@ export default defineNuxtConfig({
   // segundo plano. Erros (404/5xx) não entram no cache do Nitro, então a
   // página inexistente continua respondendo 404. Feeds/sitemap/llms têm cache
   // próprio (defineCachedEventHandler) nos handlers.
+  // 60s: artigo publicado ou editado aparece na home em até ~1 min (com 300s levava até 5+ min).
   routeRules: {
-    '/': { swr: 300 },
-    '/artigos/**': { swr: 300 },
+    '/': { swr: 60 },
+    '/artigos/**': { swr: 60 },
+    '/autores/**': { swr: 60 },
     '/clientes/**': { swr: 300 },
     // Admin: SPA (sem SSR), nunca cacheado nem indexado. Nenhuma regra swr
     // acima casa com /admin. O BFF (/admin-api) também é no-store; ver

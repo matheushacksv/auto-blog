@@ -344,3 +344,20 @@ def test_draft_and_rewrite_receive_experience_material(
     for request in fake_step_runner.requests:
         assert request.experience[0]["company"] == "Empresa Django"
         assert request.context["experience"] == request.experience
+
+
+def test_ai_wide_horizontal_flowchart_becomes_vertical_before_review(staff, complete_workflow, fake_step_runner, monkeypatch):
+    original_run = fake_step_runner.run
+    nodes = "\n".join(f"  N{i}[Etapa {i}] --> N{i + 1}[Etapa {i + 1}]" for i in range(5))
+
+    def run_with_flowchart(request):
+        result = original_run(request)
+        if request.kind == "draft":
+            result.output["article"]["content"] += f"\n\n```mermaid\nflowchart LR\n{nodes}\n```\n\nResumo do fluxo."
+        return result
+
+    monkeypatch.setattr(fake_step_runner, "run", run_with_flowchart)
+    run = finish(create_run_service(staff, complete_workflow.pk))
+    draft = run.steps.filter(kind="draft").order_by("pk").first()
+    assert "flowchart TD" in draft.output["article"]["content"]
+    assert "flowchart LR" not in draft.output["article"]["content"]

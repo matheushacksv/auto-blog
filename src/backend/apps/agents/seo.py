@@ -143,7 +143,7 @@ def extract_visuals(markdown: str) -> dict[str, list[dict]]:
     return {"diagrams": diagrams, "callouts": callouts}
 
 
-def _normalize_visuals(markdown: str) -> str:
+def _normalize_visuals(markdown: str, orient: bool = True) -> str:
     visuals = extract_visuals(markdown)
     if not visuals["diagrams"] and not visuals["callouts"]:
         return markdown
@@ -157,7 +157,7 @@ def _normalize_visuals(markdown: str) -> str:
         # Fluxograma horizontal com muitos nós fica ilegível no celular: vira vertical.
         header = diagram["line"] + 1
         content = "".join(lines[header:diagram["end"] - 1])
-        if header < len(lines) and _diagram_items(diagram["type"], content) > 4:
+        if orient and header < len(lines) and _diagram_items(diagram["type"], content) > 4:
             lines[header] = _FLOW_HEADER.sub(r"\1TD", lines[header], count=1)
     for callout in visuals["callouts"]:
         index = callout["line"]
@@ -172,10 +172,14 @@ def _normalize_visuals(markdown: str) -> str:
     return "".join(lines)
 
 
-def normalize_generated_article(article: GeneratedArticle) -> GeneratedArticle:
-    """Devolve uma cópia normalizada; nunca rejeita nem muta o artigo recebido."""
+def normalize_generated_article(article: GeneratedArticle, *, orient_diagrams: bool = True) -> GeneratedArticle:
+    """Devolve uma cópia normalizada; nunca rejeita nem muta o artigo recebido.
+
+    `orient_diagrams=False` mantém a direção dos fluxogramas: vale para texto que passou por uma pessoa
+    (aprovação, publicação de fluxo), que pode ter escolhido o horizontal de propósito.
+    """
     return article.model_copy(update={
         "meta_description": _normalize_meta_description(article.meta_description),
         "tags": _normalize_tags(article.tags),
-        "content": _normalize_visuals(_remove_repeated_title(article.content, article.title)),
+        "content": _normalize_visuals(_remove_repeated_title(article.content, article.title), orient_diagrams),
     })

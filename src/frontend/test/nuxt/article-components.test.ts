@@ -16,6 +16,44 @@ describe('ArticleBody', () => {
   })
 })
 
+describe('ArticleBody: diagramas', () => {
+  const html = '<p>a</p><figure class="diagram" data-diagram><pre class="mermaid-src">flowchart LR\n  A[x] --&gt; B[y]</pre></figure><p>resumo</p>'
+
+  it('desenha o SVG com role e aria-label quando o mermaid renderiza', async () => {
+    const render = vi.fn().mockResolvedValue({ svg: '<svg viewBox="0 0 10 10"></svg>' })
+    const initialize = vi.fn()
+    vi.doMock('mermaid', () => ({ default: { render, initialize } }))
+    const w = await mountSuspended(ArticleBody, { props: { html } })
+    await flushPromises()
+    await flushPromises()
+    expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ startOnLoad: false, securityLevel: 'strict', theme: 'base' }))
+    expect(render).toHaveBeenCalledWith(expect.any(String), 'flowchart LR\n  A[x] --> B[y]')
+    const svg = w.find('figure.diagram svg')
+    expect(svg.attributes('role')).toBe('img')
+    expect(svg.attributes('aria-label')).toBe('Fluxograma')
+    vi.doUnmock('mermaid')
+  })
+
+  it('esconde a figure quando o render falha', async () => {
+    vi.doMock('mermaid', () => ({ default: { render: vi.fn().mockRejectedValue(new Error('x')), initialize: vi.fn() } }))
+    const w = await mountSuspended(ArticleBody, { props: { html } })
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('figure.diagram').attributes('hidden')).toBeDefined()
+    expect(w.find('p:last-child').text()).toBe('resumo')
+    vi.doUnmock('mermaid')
+  })
+
+  it('não carrega o mermaid em artigo sem diagrama', async () => {
+    const render = vi.fn()
+    vi.doMock('mermaid', () => ({ default: { render, initialize: vi.fn() } }))
+    await mountSuspended(ArticleBody, { props: { html: '<p>só texto</p>' } })
+    await flushPromises()
+    expect(render).not.toHaveBeenCalled()
+    vi.doUnmock('mermaid')
+  })
+})
+
 describe('ArticleToc', () => {
   const items = [
     { id: 'um', text: 'Um' },

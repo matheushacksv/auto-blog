@@ -86,6 +86,14 @@ export const TABLE_TEMPLATE = '| Coluna 1 | Coluna 2 | Coluna 3 |\n| --- | --- |
 
 export const table = (v: string, s: number, e: number) => insertBlock(v, s, e, TABLE_TEMPLATE)
 
+export const DIAGRAM_TEMPLATE = '```mermaid\nflowchart LR\n  A[Etapa 1] --> B[Etapa 2] --> C[Etapa 3]\n```\n\nResuma em uma frase o que o diagrama mostra.'
+
+export const CALLOUT_TEMPLATE = '> [!DICA]\n> Texto da dica.'
+
+export const diagram = (v: string, s: number, e: number) => insertBlock(v, s, e, DIAGRAM_TEMPLATE)
+
+export const callout = (v: string, s: number, e: number) => insertBlock(v, s, e, CALLOUT_TEMPLATE)
+
 /** `![alt](url)` com o alt escapado (colchetes quebrariam a sintaxe). */
 export function imageMarkdown(alt: string, url: string): string {
   return `![${alt.replace(/[[\]]/g, '')}](${url})`

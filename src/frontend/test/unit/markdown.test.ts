@@ -82,3 +82,57 @@ describe('renderArticle', () => {
     expect(renderArticle('')).toEqual({ html: '', toc: [] })
   })
 })
+
+describe('diagramas e destaques', () => {
+  it('cerca mermaid vira figure com o fonte escapado', () => {
+    const { html } = renderArticle('Intro.\n\n```mermaid\nflowchart LR\n  A[<b>] --> B\n```\n\nResumo.')
+    expect(html).toContain('<figure class="diagram" data-diagram><pre class="mermaid-src">flowchart LR')
+    expect(html).toContain('A[&lt;b&gt;] --&gt; B')
+    expect(html).not.toContain('<b>')
+  })
+
+  it.each([
+    ['DICA', 'dica', 'Dica'],
+    ['ATENCAO', 'atencao', 'Atenção'],
+    ['ATENÇÃO', 'atencao', 'Atenção'],
+    ['EXEMPLO', 'exemplo', 'Exemplo'],
+  ])('[!%s] vira aside callout', (marker, cls, title) => {
+    const { html } = renderArticle(`> [!${marker}]\n> Texto **forte**.`)
+    expect(html).toContain(`<aside class="callout callout-${cls}" role="note">`)
+    expect(html).toContain(`<p class="callout-title">${title}</p>`)
+    expect(html).toContain('Texto <strong>forte</strong>.')
+    expect(html).not.toContain('[!')
+    expect(html).toContain('</aside>')
+    expect(html).not.toContain('<blockquote')
+  })
+
+  it('marcador na mesma linha do texto', () => {
+    const { html } = renderArticle('> [!DICA] Use isso.')
+    expect(html).toContain('callout-dica')
+    expect(html).toContain('Use isso.')
+  })
+
+  it('marcador desconhecido vira blockquote comum sem o marcador', () => {
+    const { html } = renderArticle('> [!NOTA]\n> Texto.')
+    expect(html).toContain('<blockquote>')
+    expect(html).not.toContain('aside')
+    expect(html).not.toContain('[!NOTA]')
+    expect(html).toContain('Texto.')
+  })
+
+  it('blockquote comum não muda', () => {
+    expect(renderArticle('> citação').html).toContain('<blockquote>')
+  })
+})
+
+describe('callout line breaks', () => {
+  it('keeps each line of a callout on its own line', () => {
+    const { html } = renderArticle('Texto.\n\n> [!EXEMPLO]\n> Cliente: "Tá caro."\n> Vendedor: "Caro comparado com o quê?"')
+    expect(html).toMatch(/Tá caro\.&quot;<br>\s*Vendedor/)
+  })
+
+  it('does not add breaks to plain blockquotes', () => {
+    const { html } = renderArticle('> linha um\n> linha dois')
+    expect(html).not.toContain('<br>')
+  })
+})

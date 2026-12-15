@@ -51,6 +51,8 @@ def test_review_prompt_weights_editorial_quality_and_seo_geo(agent_factory, fake
     assert "precisão e clareza em 60%" in call.prompt
     assert "SEO/GEO em 40%" in call.prompt
     assert "linguagem genérica de IA" in call.prompt
+    assert "cada diagrama e cada destaque" in call.prompt
+    assert "sem resumo em texto e penalize o excesso na nota de clareza" in call.prompt
     for criterion in (
         "palavra-chave no título", "primeiro parágrafo", "H2", "120–155",
         "resposta direta na abertura", "subtítulos descritivos", "fontes citadas no texto",

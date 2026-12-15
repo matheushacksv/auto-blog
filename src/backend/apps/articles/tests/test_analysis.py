@@ -46,10 +46,10 @@ def test_complete_article_scores_100():
     result = run()
     assert [item["key"] for item in result["checks"]] == [
         "title_length", "meta_length", "focus_keyword", "direct_answer", "headings", "paragraphs", "faq",
-        "internal_links", "external_sources", "slop", "length", "tags",
+        "internal_links", "external_sources", "slop", "length", "tags", "visuals",
     ]
     assert all(item["status"] == "ok" for item in result["checks"]), result["checks"]
-    assert sum(item["weight"] for item in result["checks"]) == 100
+    assert sum(item["weight"] for item in result["checks"]) == 104
     assert result["score"] == 100
     assert result["focus_keyword"] in {"django", "produção", "configurar"}
     assert result["slop"] == {"hits": [], "penalty": 0}
@@ -188,7 +188,7 @@ def test_length_and_tags():
 
 def test_score_is_weighted_mean():
     result = run(tags=(), content=good_content(faq=False))
-    expected = round(100 - 4 - 8)  # tags (4) e faq (8) com 0 pontos
+    expected = round(100 * (104 - 4 - 8) / 104)  # tags (4) e faq (8) com 0 pontos
     assert result["score"] == expected
     half = run(title="Django em produção rápido")  # warn em título: perde 4
     assert half["score"] == 96
@@ -226,3 +226,19 @@ def test_performance_5000_words():
     elapsed = time.perf_counter() - start
     assert result["word_count"] >= 5000
     assert elapsed < 0.1, f"{elapsed:.3f}s"
+
+
+@pytest.mark.parametrize(("body", "status", "detail"), [
+    ("", "ok", "Sem elementos visuais (opcional)."),
+    ("```mermaid\npie\n```\nResumo.\n\n> [!DICA]\n> Texto.", "ok", "1 diagrama, 1 destaque."),
+    ("```mermaid\npie\n```\n## Outra seção", "warn", "resumo"),
+    ("```mermaid\npie\n```\nResumo.\n\n" * 3, "warn", "máximo 2"),
+    ("> [!DICA]\n> Algo.\n\nTexto.\n\n" * 4, "warn", "máximo 3"),
+    ("> [!DICA]\n> Algo.\n\n" * 2, "warn", "seguidos"),
+    ("> [!OUTRO]\n> Algo.\n\n```mermaid\npie\n```", "warn", "Tipo de destaque inválido."),
+    ("```mermaid\nsequenceDiagram\n```\nResumo.", "warn", "Tipo de diagrama inválido."),
+])
+def test_visuals(body, status, detail):
+    item = check(run("Abertura.\n\n" + body), "visuals")
+    assert item["label"] == "Elementos visuais" and item["weight"] == 4
+    assert item["status"] == status and detail in item["detail"]

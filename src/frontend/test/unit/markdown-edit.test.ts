@@ -9,6 +9,10 @@ import {
   orderedList,
   quote,
   table,
+  diagram,
+  callout,
+  DIAGRAM_TEMPLATE,
+  CALLOUT_TEMPLATE,
   wrapSelection,
 } from '../../app/utils/markdown-edit'
 
@@ -71,5 +75,20 @@ describe('link, bloco e imagem', () => {
   it('imagem escapa colchetes do alt; alt a partir do nome do arquivo', () => {
     expect(imageMarkdown('a [b]', 'https://x/y.webp')).toBe('![a b](https://x/y.webp)')
     expect(altFromFilename('foto-equipe_01.png')).toBe('foto equipe 01')
+  })
+})
+
+describe('diagrama e destaque', () => {
+  it('diagram insere template mermaid com linha de resumo', () => {
+    const r = diagram('', 0, 0)
+    expect(r.value).toBe(DIAGRAM_TEMPLATE)
+    expect(r.value.startsWith('```mermaid\nflowchart')).toBe(true)
+    expect(r.value.split('\n\n').length).toBe(2)
+  })
+
+  it('callout insere > [!DICA] em bloco próprio', () => {
+    const r = callout('abc', 3, 3)
+    expect(r.value).toBe(`abc\n\n${CALLOUT_TEMPLATE}`)
+    expect(CALLOUT_TEMPLATE.startsWith('> [!DICA]')).toBe(true)
   })
 })

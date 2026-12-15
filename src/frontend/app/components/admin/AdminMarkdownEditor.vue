@@ -4,7 +4,7 @@ import { AdminApiError } from '~/composables/useAdminApi'
 import { readingMinutes } from '~/utils/admin-content'
 import { wordCount } from '~/utils/seo'
 import {
-  altFromFilename, bulletList, heading, imageMarkdown, insertBlock, link, orderedList, quote, table, wrapSelection,
+  altFromFilename, bulletList, callout, diagram, heading, imageMarkdown, insertBlock, link, orderedList, quote, table, wrapSelection,
   type Edit,
 } from '~/utils/markdown-edit'
 import { checkImageFile, MEDIA_ACCEPT } from '~/utils/media'
@@ -56,6 +56,8 @@ const tools: { key: string; label: string; text?: string; icon?: 'bold' | 'itali
   { key: 'ol', label: 'Lista numerada', icon: 'list-ordered', run: () => apply(orderedList) },
   { key: 'quote', label: 'Citação', icon: 'quote', run: () => apply(quote) },
   { key: 'table', label: 'Tabela', icon: 'table', run: () => apply(table) },
+  { key: 'diagram', label: 'Inserir diagrama', text: 'Diagrama', run: () => apply(diagram) },
+  { key: 'callout', label: 'Inserir destaque', text: 'Destaque', run: () => apply(callout) },
 ]
 
 function onKeydown(e: KeyboardEvent) {
@@ -156,7 +158,7 @@ function onTabKey(e: KeyboardEvent) {
 </template>
 
 <style scoped>
-.md { display: grid; gap: 8px; min-width: 0; }
+.md { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .tabs { display: inline-flex; padding: 3px; border-radius: 10px; background: #e9ece8; }
 .tabs button { padding: 6px 14px; border: 0; border-radius: 8px; background: transparent; font-size: 13.5px; font-weight: 600; color: var(--muted); }
@@ -169,7 +171,7 @@ function onTabKey(e: KeyboardEvent) {
 .img-label { font-weight: 600; }
 .area { min-height: 320px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; line-height: 1.6; resize: vertical; }
 .area.tall { min-height: 520px; }
-.preview { min-height: 320px; padding: 24px 28px; border: 1px solid var(--line); border-radius: var(--a-radius); background: var(--white); }
+.preview { min-width: 0; min-height: 320px; padding: 24px 28px; border: 1px solid var(--line); border-radius: var(--a-radius); background: var(--white); }
 .preview :deep(.prose) { max-width: 720px; }
 .none { color: var(--muted); }
 .stats { font-size: 12.5px; color: var(--muted); }

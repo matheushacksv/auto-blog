@@ -9,6 +9,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable
 
+from apps.agents.seo import extract_visuals
 from apps.agents.slop import detect_slop, slop_penalty
 from core.text import WORDS_PER_MINUTE
 
@@ -40,6 +41,7 @@ _COMBINING = re.compile("[\u0300-\u036f]")
 WEIGHTS = {
     "title_length": 8, "meta_length": 8, "focus_keyword": 12, "direct_answer": 10, "headings": 10,
     "paragraphs": 4, "faq": 8, "internal_links": 10, "external_sources": 8, "slop": 12, "length": 6, "tags": 4,
+    "visuals": 4,
 }
 LABELS = {
     "title_length": "Tamanho do título",
@@ -54,6 +56,7 @@ LABELS = {
     "slop": "Clichês de IA",
     "length": "Tamanho do conteúdo",
     "tags": "Tags",
+    "visuals": "Elementos visuais",
 }
 _POINTS = {"ok": 1.0, "warn": 0.5, "fail": 0.0}
 
@@ -186,6 +189,23 @@ def _faq_questions(headings: list[tuple[int, str]]) -> list[str] | None:
     return questions
 
 
+def _visuals_check(content: str) -> dict:
+    visuals = extract_visuals(content)
+    diagrams, callouts = visuals["diagrams"], visuals["callouts"]
+    if not diagrams and not callouts:
+        return _check("visuals", "ok", "Sem elementos visuais (opcional).")
+
+    detail = (
+        f"{len(diagrams)} diagrama{'' if len(diagrams) == 1 else 's'}, "
+        f"{len(callouts)} destaque{'' if len(callouts) == 1 else 's'}."
+    )
+    problems = (item for item in diagrams + callouts if item["problem"])
+    first = min(problems, key=lambda item: item["line"], default=None)
+    if first:
+        return _check("visuals", "warn", f"{detail} {first['problem']}")
+    return _check("visuals", "ok", detail)
+
+
 def analyze_article(
     *, title: str, excerpt: str = "", meta_description: str = "", content: str, tags: Iterable[str] = (),
     slug: str | None = None, published_slugs: Callable[[list[str]], set[str]] = lambda slugs: set(),
@@ -291,6 +311,8 @@ def analyze_article(
         f"{word_count} palavras." if word_count >= 600 else f"{word_count} palavras; o ideal é 600 ou mais.",
     ))
     checks.append(_range_check("tags", len(tags), (3, 6), (1, 10), "tag(s)"))
+
+    checks.append(_visuals_check(content))
 
     total_weight = sum(item["weight"] for item in checks)
     score = round(100 * sum(item["weight"] * _POINTS[item["status"]] for item in checks) / total_weight)

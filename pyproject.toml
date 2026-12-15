@@ -24,6 +24,7 @@ dependencies = [
     "email-validator>=2.4.0",
     "google-auth>=2.63.6",
     "gunicorn>=27.0.1",
+    "markdown-it-py>=3",
     "openai>=3.66.0",
     "pgvector>=0.5.1",
     "pillow>=11",

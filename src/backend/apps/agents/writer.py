@@ -48,6 +48,36 @@ Estas regras de formato valem sempre; a linha editorial acima define tom, públi
 - Antes do FAQ, inclua uma conclusão curta com os pontos-chave.
 - Tags: use termos de busca reais, minúsculos e sem #."""
 
+VISUAL_RULES = """Regras fixas para elementos visuais:
+- Diagramas e destaques são opcionais. Use apenas quando ajudarem o leitor. Zero é aceitável para ambos.
+- Só depois do primeiro parágrafo de resposta direta e nunca na seção ## Perguntas frequentes.
+- Artigos práticos normalmente têm 0 ou 1 diagrama Mermaid. Máximo de 2 por artigo. Não decore o texto nem repita listas simples em diagramas.
+- Use apenas flowchart (ou graph), mindmap, timeline ou pie quando explicarem um processo, uma estrutura, uma sequência ou uma proporção melhor que a prosa.
+- Fluxogramas na vertical (flowchart TD), que cabem na tela do celular; LR só para até 4 nós.
+- Limite cada diagrama a 12 nós ou itens, rótulos de até 5 palavras e 40 linhas. Não use diretivas %%{, click, <script, javascript: ou href.
+- Logo abaixo de cada diagrama, escreva um parágrafo comum resumindo o que ele mostra. Exemplo:
+```mermaid
+flowchart TD
+  A[Proposta] --> B{Aprovada?}
+  B -->|Sim| C[Contrato]
+  B -->|Não| D[Revisão]
+```
+
+A proposta aprovada segue para contrato. Se o cliente recusar, a equipe revisa a oferta.
+
+- Use no máximo 3 destaques por artigo, nunca dois seguidos. Separe-os com texto comum. Escolha só quando necessário entre estes formatos:
+Para uma dica prática:
+> [!DICA]
+> Registre a data do próximo contato.
+
+Para um risco:
+> [!ATENCAO]
+> Confira o prazo antes de enviar a proposta.
+
+Para um exemplo:
+> [!EXEMPLO]
+> Cliente: "Posso pagar em duas parcelas?" """
+
 STYLE_RULES = f"""Regras fixas de estilo (anti "AI slop"):
 Estas regras valem sempre; a linha editorial acima define tom, público e assunto, mas não as remove.
 - Vá direto ao ponto. Nada de aberturas genéricas sobre "no mundo atual" ou "na era digital".
@@ -165,6 +195,7 @@ def build_system_prompt(brief: WritingBrief) -> str:
         "e blocos de código quando fizer sentido.\n\n"
         f"{SEO_GEO_RULES}\n\n"
         f"{EXPERIENCE_RULES}\n\n"
+        f"{VISUAL_RULES}\n\n"
         f"{STYLE_RULES}"
     )
 

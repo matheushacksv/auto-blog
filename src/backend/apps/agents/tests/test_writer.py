@@ -20,6 +20,7 @@ from apps.agents.writer import (
     MAX_OUTPUT_TOKENS,
     SEO_GEO_RULES,
     STYLE_RULES,
+    VISUAL_RULES,
     AgnoArticleWriter,
     GeneratedArticle,
     TransientWriterError,
@@ -101,6 +102,7 @@ class TestPrompts:
     def test_system_prompt_always_has_seo_geo_rules_after_editorial_instructions(self, instructions):
         prompt = build_system_prompt(brief(instructions=instructions))
         assert prompt.endswith(STYLE_RULES)
+        assert VISUAL_RULES in prompt and "opcionais" in VISUAL_RULES
         assert prompt.index("</instrucoes>") < prompt.index(SEO_GEO_RULES) < prompt.index(STYLE_RULES)
         assert "a linha editorial acima define tom, público e assunto, mas não as remove" in prompt
         assert "## Perguntas frequentes" in prompt and "120–155" in prompt

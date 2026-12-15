@@ -3,23 +3,32 @@ import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { getQuery, readBody } from 'h3'
 import JobsPage from '~/pages/admin/execucoes.vue'
-import type { Job } from '~~/shared/types/agents'
+import type { Execution, Job } from '~~/shared/types/agents'
 import { agentFx, jobFx } from '../agents-fixtures'
 
 let jobs: Job[] = []
+let runs: Execution[] = []
 let listCalls: Record<string, unknown>[] = []
 let posts: string[] = []
 let extra: Job | null = null // job fora da página atual, para ?job= direto
 
 registerEndpoint('/admin-api/agents', () => [agentFx(), agentFx({ id: 2, name: 'Outro agente' })])
-registerEndpoint('/admin-api/jobs', (event) => {
+const asExecution = (j: Job): Execution => ({
+  type: 'agent', id: j.id, source_id: j.agent_id, source_name: j.agent_name, topic: j.topic, status: j.status, trigger: j.trigger,
+  current_step: null, outcome: null, article: j.article ? { ...j.article, status: 'published' } : null, error: j.error ?? '',
+  input_tokens: j.input_tokens, output_tokens: j.output_tokens, scheduled_for: j.scheduled_for, started_at: j.started_at,
+  finished_at: j.finished_at, created_at: j.created_at, url: `/admin/execucoes?job=${j.id}`,
+})
+registerEndpoint('/admin-api/executions', (event) => {
   const q = getQuery(event)
   listCalls.push(q)
-  let items = jobs
-  if (q.status) items = items.filter((j) => j.status === q.status)
-  if (q.agent_id) items = items.filter((j) => String(j.agent_id) === q.agent_id)
+  let items = [...runs, ...jobs.map(asExecution)]
+  if (q.type) items = items.filter((e) => e.type === q.type)
+  if (q.status) items = items.filter((e) => e.status === q.status)
+  if (q.agent_id) items = items.filter((e) => e.type === 'agent' && String(e.source_id) === q.agent_id)
   return { items, count: items.length }
 })
+for (const id of [1, 2, 3]) registerEndpoint(`/admin-api/jobs/${id}`, () => jobs.find((j) => j.id === id))
 registerEndpoint('/admin-api/jobs/77', () => extra)
 for (const kind of ['cancel', 'retry']) {
   for (const id of [1, 2]) {
@@ -51,6 +60,7 @@ beforeEach(() => {
     jobFx({ id: 2, status: 'failed', error: 'Erro 401: chave inválida', article: null }),
     jobFx({ id: 3, status: 'succeeded', agent_id: 2, agent_name: 'Outro agente', article: { id: 9, slug: 'meu-artigo', title: 'Meu artigo' } }),
   ]
+  runs = []
   listCalls = []
   posts = []
   extra = null
@@ -84,12 +94,15 @@ describe('página de execuções', () => {
     expect(rows[2]!.find('a[href="/admin/artigos/meu-artigo"]').text()).toBe('Meu artigo')
     expect(rows[0]!.find('[data-status="pending"]').exists()).toBe(true)
     expect(rows[0]!.find('a[href="/admin/agentes/1"]').exists()).toBe(true)
+    expect(rows[0]!.find('[data-type="agent"]').text()).toBe('Agente')
   })
 
   it('filtros viram query na URL e voltam ao pedido da API', async () => {
     const w = await mountPage()
     await loaded(w)
-    const [statusSel, agentSel] = w.findAll('select')
+    await w.findAll('select')[0]!.setValue('agent') // Tipo
+    await vi.waitFor(() => expect(listCalls.at(-1)).toMatchObject({ type: 'agent' }))
+    const [, statusSel, agentSel] = w.findAll('select')
     await statusSel!.setValue('failed')
     await vi.waitFor(() => expect(useRouter().currentRoute.value.query.status).toBe('failed'))
     await vi.waitFor(() => expect(listCalls.at(-1)).toMatchObject({ status: 'failed' }))
@@ -98,7 +111,7 @@ describe('página de execuções', () => {
     await vi.waitFor(() => expect(listCalls.at(-1)).toMatchObject({ status: 'failed', agent_id: '1' }))
     await vi.waitFor(() => expect(w.findAll('tbody tr')).toHaveLength(1))
     // Limpar o filtro tira a chave da URL.
-    await w.findAll('select')[0]!.setValue('')
+    await w.findAll('select')[1]!.setValue('')
     await vi.waitFor(() => expect(useRouter().currentRoute.value.query.status).toBeUndefined())
   })
 
@@ -106,7 +119,7 @@ describe('página de execuções', () => {
     const w = await mountPage('/admin/execucoes?status=succeeded')
     await vi.waitFor(() => expect(listCalls.at(-1)).toMatchObject({ status: 'succeeded' }))
     await vi.waitFor(() => expect(w.findAll('tbody tr')).toHaveLength(1))
-    expect((w.findAll('select')[0]!.element as HTMLSelectElement).value).toBe('succeeded')
+    expect((w.findAll('select')[1]!.element as HTMLSelectElement).value).toBe('succeeded')
   })
 
   it('?job= abre o detalhe com o erro em bloco monoespaçado e o modelo', async () => {
@@ -151,6 +164,60 @@ describe('página de execuções', () => {
     await flushPromises()
     await confirm(w).trigger('click')
     await vi.waitFor(() => expect(posts).toEqual(['/jobs/2/retry']))
+  })
+})
+
+const runFx = (over: Partial<Execution> = {}): Execution => ({
+  type: 'workflow', id: 5, source_id: 3, source_name: 'Fluxo completo', topic: 'Tema do fluxo', status: 'running', trigger: 'manual',
+  current_step: 'draft', outcome: null, article: null, error: '', input_tokens: 10, output_tokens: 20, scheduled_for: null,
+  started_at: '2026-12-11T12:00:00Z', finished_at: null, created_at: '2026-12-11T12:00:00Z', url: '/admin/fluxos/execucoes/5', ...over,
+})
+
+describe('execuções de fluxos na mesma lista', () => {
+  beforeEach(() => { runs = [runFx()] })
+
+  it('mostra o selo de tipo, a origem com link e a etapa atual', async () => {
+    const w = await mountPage()
+    await loaded(w)
+    const rows = w.findAll('tbody tr')
+    expect(rows).toHaveLength(4)
+    const run = rows[0]!
+    expect(run.find('[data-type="workflow"]').text()).toBe('Fluxo')
+    expect(rows[1]!.find('[data-type="agent"]').text()).toBe('Agente')
+    expect(run.find('a[href="/admin/fluxos/3"]').text()).toBe('Fluxo completo')
+    expect(run.find('[data-testid="step"]').text()).toBe('Etapa: draft')
+    expect(run.find('button').exists()).toBe(false) // sem cancelar/repetir aqui
+  })
+
+  it('filtro de tipo vira ?type= e vai para a API', async () => {
+    const w = await mountPage()
+    await loaded(w)
+    await w.findAll('select')[0]!.setValue('workflow')
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.query.type).toBe('workflow'))
+    await vi.waitFor(() => expect(listCalls.at(-1)).toMatchObject({ type: 'workflow' }))
+    await vi.waitFor(() => expect(w.findAll('tbody tr')).toHaveLength(1))
+  })
+
+  it('abre com ?type= da URL', async () => {
+    const w = await mountPage('/admin/execucoes?type=agent')
+    await vi.waitFor(() => expect(listCalls.at(-1)).toMatchObject({ type: 'agent' }))
+    await vi.waitFor(() => expect(w.findAll('tbody tr')).toHaveLength(3))
+  })
+
+  it('clicar na linha de um fluxo navega para a execução do fluxo', async () => {
+    const w = await mountPage()
+    await loaded(w)
+    await w.findAll('tbody tr')[0]!.trigger('click')
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.path).toBe('/admin/fluxos/execucoes/5'))
+    expect(useRouter().currentRoute.value.query.job).toBeUndefined()
+  })
+
+  it('fluxo aguardando também mantém a atualização automática', async () => {
+    jobs = []
+    runs = [runFx({ status: 'waiting' })]
+    const w = await mountPage()
+    await loaded(w)
+    await vi.waitFor(() => expect(w.text()).toContain('Atualizando a cada 5 s'))
   })
 })
 

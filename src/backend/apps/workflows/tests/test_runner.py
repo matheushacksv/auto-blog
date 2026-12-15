@@ -110,3 +110,57 @@ def test_rewrite_prompt_contains_experience_block(agent_factory, fake_writer):
     assert "<experiencia>" in prompt
     assert '"highlight": "+20%"' in prompt
     assert "/clientes/caso" in prompt
+
+
+class _FakeImages:
+    def __init__(self, calls, error=None):
+        self.calls, self.error = calls, error
+
+    def generate(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error:
+            raise self.error
+        return SimpleNamespace(data=[SimpleNamespace(b64_json="aW1n")], usage=None)
+
+
+def _fake_openai(monkeypatch, error=None):
+    calls = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.images = _FakeImages(calls, error)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(runner_module, "OpenAI", FakeClient)
+    return calls
+
+
+IMAGE_CONTEXT = {"article": {"title": "Guia", "excerpt": "Resumo"}}
+
+
+def test_image_step_defaults_to_gpt_image_2(monkeypatch):
+    calls = _fake_openai(monkeypatch)
+    result = AgnoStepRunner().run(StepRequest(kind="image", instructions="", config={}, context=IMAGE_CONTEXT,
+                                              topic="", api_key="fake"))
+    assert calls[0]["model"] == "gpt-image-2"
+    assert result.model_used == "gpt-image-2"
+    assert result.image_bytes == b"img"
+
+
+def test_image_step_error_includes_api_message(monkeypatch):
+    import httpx
+    from openai import BadRequestError
+
+    from apps.agents.writer import WriterError
+
+    response = httpx.Response(400, request=httpx.Request("POST", "https://api.openai.com/v1/images/generations"))
+    error = BadRequestError("bad", response=response, body={"message": "The model 'x' does not exist."})
+    _fake_openai(monkeypatch, error)
+    with pytest.raises(WriterError, match=r"HTTP 400: The model 'x' does not exist\."):
+        AgnoStepRunner().run(StepRequest(kind="image", instructions="", config={"model": "x"}, context=IMAGE_CONTEXT,
+                                         topic="", api_key="fake"))

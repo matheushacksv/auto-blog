@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { AdminPage, JobStatus } from '~~/shared/types/admin'
-import type { Agent, Job } from '~~/shared/types/agents'
+import type { Agent, Execution, Job } from '~~/shared/types/agents'
 import type { AdminColumn } from '~/components/admin/AdminDataTable.vue'
 import { formatDateTime } from '~/utils/admin'
-import { canCancelJob, canRetryJob, formatDuration, isJobActive, TRIGGER_LABEL } from '~/utils/agents'
+import { canCancelJob, canRetryJob, formatDuration, isExecutionActive, isJobActive, sourcePath, TRIGGER_LABEL } from '~/utils/agents'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Execuções' })
@@ -16,9 +16,10 @@ const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 
-// ---------- Filtros na URL (?status=&agent_id=&page=&job=) ----------
+// ---------- Filtros na URL (?type=&status=&agent_id=&page=&job=) ----------
 
 const one = (v: unknown) => (Array.isArray(v) ? v[0] : v) as string | undefined
+const type = computed(() => (['workflow', 'agent'].includes(one(route.query.type) ?? '') ? one(route.query.type)! : ''))
 const status = computed(() => one(route.query.status) ?? '')
 const agentId = computed(() => one(route.query.agent_id) ?? '')
 const page = computed(() => Math.max(1, Number(one(route.query.page)) || 1))
@@ -33,13 +34,19 @@ function setQuery(patch: Record<string, string | number | null>) {
   return router.push({ path: route.path, query: q })
 }
 // Mudar filtro volta para a página 1.
+const onType = (v: string | number | null) => setQuery({ type: v === null ? null : String(v), agent_id: v === 'agent' ? agentId.value : null, page: null })
 const onStatus = (v: string | number | null) => setQuery({ status: v === null ? null : String(v), page: null })
 const onAgent = (v: string | number | null) => setQuery({ agent_id: v === null ? null : String(v), page: null })
 const openJob = (id: number | null) => setQuery({ job: id === null ? null : id })
 
+const TYPE_OPTIONS = [
+  { value: 'workflow', label: 'Fluxos' },
+  { value: 'agent', label: 'Agentes' },
+]
 const STATUS_OPTIONS: { value: JobStatus; label: string }[] = [
   { value: 'pending', label: 'Na fila' },
   { value: 'running', label: 'Em execução' },
+  { value: 'waiting', label: 'Aguardando aprovação' },
   { value: 'succeeded', label: 'Concluídas' },
   { value: 'failed', label: 'Falharam' },
   { value: 'cancelled', label: 'Canceladas' },
@@ -49,9 +56,9 @@ const { data: agents } = await useAsyncData('admin-jobs-agents', () => api.get<A
 const agentOptions = computed(() => (agents.value ?? []).map((a) => ({ value: String(a.id), label: a.name })))
 
 const { data, status: loadStatus, error, refresh } = await useAsyncData(
-  'admin-jobs',
-  () => api.get<AdminPage<Job>>('/jobs', { query: { status: status.value, agent_id: agentId.value, page: page.value } }),
-  { server: false, default: () => null, watch: [status, agentId, page] },
+  'admin-executions',
+  () => api.get<AdminPage<Execution>>('/executions', { query: { type: type.value, status: status.value, agent_id: agentId.value, page: page.value } }),
+  { server: false, default: () => null, watch: [type, status, agentId, page] },
 )
 const items = computed(() => data.value?.items ?? [])
 const totalPages = computed(() => Math.max(1, Math.ceil((data.value?.count ?? 0) / PAGE_SIZE)))
@@ -59,12 +66,12 @@ const totalPages = computed(() => Math.max(1, Math.ceil((data.value?.count ?? 0)
 // ---------- Detalhe (?job=) ----------
 
 const fetched = ref<Job | null>(null)
-const detail = computed(() => items.value.find((j) => String(j.id) === jobId.value) ?? (fetched.value && String(fetched.value.id) === jobId.value ? fetched.value : null))
+const detail = computed(() => (fetched.value && String(fetched.value.id) === jobId.value ? fetched.value : null))
 const detailError = ref('')
 
 async function loadDetail() {
-  // Só busca à parte quando o job não está na página atual (link direto do painel).
-  if (!jobId.value || items.value.some((j) => String(j.id) === jobId.value)) return
+  // A lista mistura tipos: o detalhe do job vem sempre de /jobs/{id}.
+  if (!jobId.value) return
   try {
     fetched.value = await api.get<Job>(`/jobs/${jobId.value}`)
     detailError.value = ''
@@ -73,11 +80,11 @@ async function loadDetail() {
     detailError.value = (e as AdminApiError).message
   }
 }
-watch([jobId, data], loadDetail, { immediate: true })
+watch(jobId, loadDetail, { immediate: true })
 
 // ---------- Atualização automática ----------
 
-const hasActive = computed(() => items.value.some(isJobActive) || (!!detail.value && isJobActive(detail.value)))
+const hasActive = computed(() => items.value.some(isExecutionActive) || (!!detail.value && isJobActive(detail.value)))
 let timer: ReturnType<typeof setInterval> | null = null
 const polling = ref(false) // reativo só para o indicador na tela
 
@@ -112,7 +119,10 @@ onBeforeUnmount(() => {
 
 // ---------- Ações ----------
 
-const confirming = ref<{ job: Job; kind: 'cancel' | 'retry' } | null>(null)
+const onRow = (r: Execution) => (r.type === 'workflow' ? navigateTo(r.url) : openJob(r.id))
+const rowKey = (r: Execution) => `${r.type}-${r.id}`
+
+const confirming = ref<{ job: Pick<Job, 'id'>; kind: 'cancel' | 'retry' } | null>(null)
 const askOpen = computed({ get: () => !!confirming.value, set: (v: boolean) => { if (!v) confirming.value = null } })
 const acting = ref(false)
 
@@ -125,7 +135,7 @@ async function runAction() {
     if (fetched.value?.id === updated.id) fetched.value = updated
     toast.success(kind === 'cancel' ? 'Execução cancelada' : 'Execução reenviada para a fila')
     confirming.value = null
-    await refresh()
+    await Promise.all([refresh(), loadDetail()])
   } catch (e) {
     toast.error((e as AdminApiError).message)
     confirming.value = null
@@ -146,26 +156,29 @@ async function copyError(text: string) {
 
 const columns: AdminColumn[] = [
   { key: 'created_at', label: 'Criada em' },
-  { key: 'agent_name', label: 'Agente' },
+  { key: 'type', label: 'Tipo' },
+  { key: 'source', label: 'Origem' },
   { key: 'topic', label: 'Tema' },
   { key: 'status', label: 'Status' },
-  { key: 'attempts', label: 'Tentativas', align: 'right' },
   { key: 'tokens', label: 'Tokens (entrada / saída)', align: 'right' },
   { key: 'duration', label: 'Duração' },
   { key: 'article', label: 'Artigo' },
 ]
 // O backend devolve 0 (não null) antes de a execução começar: mostra traço em vez de "0 / 0".
-const fmt = (n: number | null, j?: Job) => (n === null || (n === 0 && j && !j.started_at) ? '-' : n.toLocaleString('pt-BR'))
+const fmt = (n: number | null, j?: Pick<Job, 'started_at'>) => (n === null || (n === 0 && j && !j.started_at) ? '-' : n.toLocaleString('pt-BR'))
 </script>
 
 <template>
   <div>
-    <AdminPageHeader title="Execuções" subtitle="Histórico do que os agentes geraram, com status, custo em tokens e erros.">
+    <AdminPageHeader title="Execuções" subtitle="Histórico de tudo que fluxos e agentes executaram, com status, custo em tokens e erros.">
       <div class="filters">
+        <AdminField label="Tipo">
+          <AdminSelect :model-value="type || null" :options="TYPE_OPTIONS" placeholder="Todos" @update:model-value="onType" />
+        </AdminField>
         <AdminField label="Status">
           <AdminSelect :model-value="status || null" :options="STATUS_OPTIONS" placeholder="Todos" @update:model-value="onStatus" />
         </AdminField>
-        <AdminField label="Agente">
+        <AdminField v-if="type === 'agent'" label="Agente">
           <AdminSelect :model-value="agentId || null" :options="agentOptions" placeholder="Todos" @update:model-value="onAgent" />
         </AdminField>
         <span v-if="polling" class="live" role="status"><span class="pulse" aria-hidden="true" /> Atualizando a cada 5 s</span>
@@ -184,30 +197,37 @@ const fmt = (n: number | null, j?: Job) => (n === null || (n === 0 && j && !j.st
           :rows="items"
           :loading="loadStatus === 'pending' && !data"
           clickable
-          caption="Execuções dos agentes"
-          @row-click="(r) => openJob(r.id)"
+          :row-key="rowKey"
+          caption="Execuções de fluxos e agentes"
+          @row-click="onRow"
         >
           <template #cell-created_at="{ row }">
             {{ formatDateTime(row.created_at) }}
             <small v-if="row.scheduled_for" class="sub">para {{ formatDateTime(row.scheduled_for) }}</small>
           </template>
-          <template #cell-agent_name="{ row }">
-            <NuxtLink :to="`/admin/agentes/${row.agent_id}`" class="link" @click.stop>{{ row.agent_name }}</NuxtLink>
+          <template #cell-type="{ row }"><AdminExecutionTypeChip :type="row.type" /></template>
+          <template #cell-source="{ row }">
+            <NuxtLink :to="sourcePath(row)" class="link cell-source" @click.stop>{{ row.source_name }}</NuxtLink>
           </template>
-          <template #cell-topic="{ row }">{{ row.topic || '-' }}</template>
-          <template #cell-status="{ row }"><AdminStatusBadge :status="row.status" /></template>
+          <template #cell-topic="{ row }"><span class="cell-topic">{{ row.topic || '-' }}</span></template>
+          <template #cell-status="{ row }">
+            <AdminStatusBadge :status="row.status" />
+            <small v-if="row.type === 'workflow' && row.current_step && (row.status === 'running' || row.status === 'waiting')" class="sub" data-testid="step">Etapa: {{ row.current_step }}</small>
+          </template>
           <template #cell-tokens="{ row }"><span class="num">{{ fmt(row.input_tokens, row) }} / {{ fmt(row.output_tokens, row) }}</span></template>
           <template #cell-duration="{ row }">{{ formatDuration(row.started_at, row.finished_at) || '-' }}</template>
           <template #cell-article="{ row }">
-            <NuxtLink v-if="row.article" :to="`/admin/artigos/${row.article.slug}`" class="link" @click.stop>{{ row.article.title }}</NuxtLink>
+            <NuxtLink v-if="row.article" :to="`/admin/artigos/${row.article.slug}`" class="link cell-article" @click.stop>{{ row.article.title }}</NuxtLink>
             <span v-else class="muted">-</span>
           </template>
           <template #actions="{ row }">
-            <button v-if="canCancelJob(row)" type="button" class="btn btn-ghost btn-sm" @click="confirming = { job: row, kind: 'cancel' }"><AppIcon name="ban" :size="14" /> Cancelar</button>
-            <button v-else-if="canRetryJob(row)" type="button" class="btn btn-ghost btn-sm" @click="confirming = { job: row, kind: 'retry' }"><AppIcon name="refresh-cw" :size="14" /> Tentar de novo</button>
+            <template v-if="row.type === 'agent'">
+              <button v-if="canCancelJob(row)" type="button" class="btn btn-ghost btn-sm" @click="confirming = { job: row, kind: 'cancel' }"><AppIcon name="ban" :size="14" /> Cancelar</button>
+              <button v-else-if="canRetryJob(row)" type="button" class="btn btn-ghost btn-sm" @click="confirming = { job: row, kind: 'retry' }"><AppIcon name="refresh-cw" :size="14" /> Tentar de novo</button>
+            </template>
           </template>
           <template #empty>
-            <AdminEmptyState title="Nenhuma execução" :description="status || agentId ? 'Nada com estes filtros.' : 'As execuções aparecem aqui quando um agente rodar.'" icon="activity" />
+            <AdminEmptyState title="Nenhuma execução" :description="type || status || agentId ? 'Nada com estes filtros.' : 'As execuções aparecem aqui quando um fluxo ou agente rodar.'" icon="activity" />
           </template>
         </AdminDataTable>
         <AdminPagination :page="page" :total-pages="totalPages" :total="data?.count" @update:page="(p) => setQuery({ page: p })" />
@@ -277,10 +297,16 @@ const fmt = (n: number | null, j?: Job) => (n === null || (n === 0 && j && !j.st
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: #2e9e5b; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
-.layout { display: grid; gap: 20px; align-items: start; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.main { min-width: 0; }
+@media (max-width: 900px) {
+  .cell-source { display: inline-block; min-width: 130px; }
+  .cell-topic { display: inline-block; min-width: 170px; }
+  .cell-article { display: inline-block; min-width: 190px; }
+}
 .layout.withDetail { grid-template-columns: minmax(0, 1fr) 380px; }
 .sub { display: block; font-size: 12px; color: var(--muted); }
-.link { color: var(--forest); font-weight: 600; }
+.link { overflow-wrap: anywhere; color: var(--forest); font-weight: 600; }
 .link:hover { text-decoration: underline; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .muted { color: var(--muted); }
@@ -294,5 +320,6 @@ const fmt = (n: number | null, j?: Job) => (n === null || (n === 0 && j && !j.st
 .errtext { margin: 0; padding: 12px; max-height: 260px; overflow: auto; border-radius: var(--a-radius); background: var(--a-danger-bg); color: #5c120b; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .dacts { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 .notice { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: var(--radius); background: var(--white); border: 1px solid var(--line); }
+@media (max-width: 600px) { .filters { gap: 12px; } .filters :deep(.field) { min-width: 0; flex: 1 1 100%; } .live { padding-bottom: 0; } }
 @media (max-width: 1200px) { .layout.withDetail { grid-template-columns: minmax(0, 1fr); } }
 </style>

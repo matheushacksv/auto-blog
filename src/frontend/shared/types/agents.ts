@@ -114,3 +114,27 @@ export interface JobInput {
   scheduled_for?: string
   publish_at?: string
 }
+
+export type ExecutionType = 'workflow' | 'agent'
+
+/** `GET /executions`: runs de fluxos e jobs de agentes na mesma lista. */
+export interface Execution {
+  type: ExecutionType
+  id: number
+  source_id: number
+  source_name: string
+  topic: string
+  status: JobStatus
+  trigger: JobTrigger
+  current_step: string | null
+  outcome: string | null
+  article: { id: number; slug: string; title: string; status: string } | null
+  error: string
+  input_tokens: number | null
+  output_tokens: number | null
+  scheduled_for: string | null
+  started_at: string | null
+  finished_at: string | null
+  created_at: string
+  url: string
+}

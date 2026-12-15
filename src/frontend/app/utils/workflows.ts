@@ -190,7 +190,7 @@ export function configSummary(step: DiagramStep, kinds: WorkflowStepKind[] = [])
       return `${words.toLocaleString('pt-BR')} palavras`
     }
     case 'image': {
-      const model = String(cfg.model ?? 'gpt-image-1')
+      const model = String(cfg.model ?? 'gpt-image-2')
       const size = String(cfg.size ?? '1536x1024')
       const style = String(cfg.style ?? '').trim()
       return [model, size, style ? `estilo: ${style}` : ''].filter(Boolean).join(' · ')

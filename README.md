@@ -210,6 +210,7 @@ O painel de consumo atual só registra jobs e etapas de fluxo. Para não criar u
 
 ## API do painel admin
 
+- `GET /api/executions` (staff): lista unificada de execuções de fluxos (`WorkflowRun`) e de agentes (`GenerationJob`), da mais nova para a mais antiga, no mesmo envelope paginado de `/api/jobs` (`items`, `count`, 20 por página). Filtros: `type` (`workflow`|`agent`), `status` (`pending`, `running`, `waiting`, `succeeded`, `failed`, `cancelled`; `canceled` é aceito), `agent_id` (só agentes) e `page`. Cada item traz `type`, `id`, `source_id`/`source_name`, `current_step` e `outcome` (só fluxos), tokens, datas e `url` do painel. Alimenta a página **Execuções** (`/admin/execucoes`); o detalhe e as ações dos agentes seguem em `/api/jobs/{id}`.
 - `GET /api/admin/summary` (staff): contagens de artigos/depoimentos/agentes/jobs, próximas execuções, jobs recentes e status das credenciais do blog (módulo `apps/dashboard`, só leitura).
 - `PATCH`/`DELETE /api/categories/{slug}` (staff): o slug só muda se enviado; apagar categoria deixa artigos e agentes sem categoria (`SET_NULL`). `GET /api/categories` traz `article_count` (staff: todos os artigos; público: só os publicados).
 - `GET /api/articles`: filtros `origin` (human|ai) e `ordering` (`-published_at`, `-updated_at`, `-created_at`, `title`); `page_size` (1..100) só vale para staff, os demais ficam em 12.

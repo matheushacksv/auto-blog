@@ -84,7 +84,7 @@ def _parse_output(schema, content):
 def _generate_image(request):
     config = request.config
     article = request.context["article"]
-    model = config.get("model", "gpt-image-1")
+    model = config.get("model", "gpt-image-2")
     prompt = (
         "Crie uma imagem de capa editorial para o artigo abaixo. Evite texto sobreposto.\n"
         f"Título: {article['title']}\nResumo: {article['excerpt']}\n"
@@ -97,7 +97,10 @@ def _generate_image(request):
         raise TransientWriterError("falha temporária de conexão com a API de imagens") from exc
     except APIStatusError as exc:
         error = TransientWriterError if exc.status_code == 429 or exc.status_code >= 500 else WriterError
-        raise error(f"a API de imagens retornou HTTP {exc.status_code}") from exc
+        body = exc.body if isinstance(exc.body, dict) else {}
+        detail = str(body.get("message") or "")[:300]
+        suffix = f": {detail}" if detail else ""
+        raise error(f"a API de imagens retornou HTTP {exc.status_code}{suffix}") from exc
     if not response.data or not response.data[0].b64_json:
         raise WriterError("a API de imagens não devolveu uma imagem")
     return StepResult(

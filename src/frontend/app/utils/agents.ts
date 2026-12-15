@@ -1,5 +1,5 @@
 // Utilitários puros dos agentes de IA (sem auto-imports: testáveis em Node).
-import type { AgentEffort, Job, ProviderName, PublishMode } from '~~/shared/types/agents'
+import type { AgentEffort, Execution, Job, ProviderName, PublishMode } from '~~/shared/types/agents'
 
 export const MODEL_HINTS: Record<ProviderName, string> = {
   anthropic: 'Deve começar com "claude-", por exemplo claude-sonnet-5-5.',
@@ -67,3 +67,7 @@ export const canRetryJob = (j: Pick<Job, 'status'>) => j.status === 'failed' || 
 export const TRIGGER_LABEL: Record<string, string> = { manual: 'Manual', scheduled: 'Agendada', recurring: 'Recorrente' }
 
 export const PROVIDER_LABEL: Record<string, string> = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI (GPT)' }
+
+export const isExecutionActive = (e: Pick<Execution, 'status'>) => e.status === 'pending' || e.status === 'running' || e.status === 'waiting'
+/** Página do fluxo ou do agente que originou a execução. */
+export const sourcePath = (e: Pick<Execution, 'type' | 'source_id'>) => (e.type === 'workflow' ? `/admin/fluxos/${e.source_id}` : `/admin/agentes/${e.source_id}`)

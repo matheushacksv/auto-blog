@@ -4,6 +4,7 @@ from ninja.pagination import PageNumberPagination, paginate
 from apps.workflows import services
 from apps.workflows.schemas import (
     ApprovalIn,
+    CoverIn,
     ReviewCountsOut,
     ReviewQueueOut,
     SimulateIn,
@@ -90,6 +91,12 @@ def list_runs(request, filters: Query[WorkflowRunFilters]):
 @router.get("/workflow-runs/{run_id}", response=WorkflowRunOut)
 def get_run(request, run_id: int):
     return services.get_run_service(request.auth, run_id)
+
+
+@router.post("/workflow-runs/{run_id}/cover", response={202: WorkflowRunOut})
+def regenerate_cover(request, run_id: int, data: CoverIn):
+    """Enfileira a geração de uma nova capa para revisão."""
+    return Status(202, services.regenerate_cover_service(request.auth, run_id, data.prompt))
 
 
 @router.post("/workflow-runs/{run_id}/cancel", response=WorkflowRunOut)

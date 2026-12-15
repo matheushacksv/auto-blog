@@ -169,12 +169,34 @@ class StepRunOut(ModelSchema):
         ]
 
 
+class CoverIn(Schema):
+    prompt: str = Field(default="", max_length=1000)
+
+
+class CoverJobOut(Schema):
+    status: Literal["pending", "running", "done", "failed"]
+    prompt: str
+    error: str
+    requested_at: str | None
+    finished_at: str | None
+
+
 class WorkflowRunOut(WorkflowRunListOut):
+    cover_image_url: str | None
+    cover_job: CoverJobOut | None
     steps: list[StepRunOut]
     workflow_steps: list[StepOut]
     final_score: int | None
     refresh: dict | None
     previous_article: dict | None
+
+    @staticmethod
+    def resolve_cover_image_url(obj):
+        return obj.context.get("cover_image_url")
+
+    @staticmethod
+    def resolve_cover_job(obj):
+        return obj.context.get("cover_job")
 
     @staticmethod
     def resolve_refresh(obj):

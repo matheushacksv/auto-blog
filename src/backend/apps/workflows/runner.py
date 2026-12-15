@@ -81,7 +81,7 @@ def _parse_output(schema, content):
         raise WriterError("o modelo não devolveu uma resposta estruturada válida") from exc
 
 
-def _generate_image(request):
+def generate_image(request: StepRequest, *, reviewer_prompt: str | None = None) -> StepResult:
     config = request.config
     article = request.context["article"]
     model = config.get("model", "gpt-image-2")
@@ -90,6 +90,8 @@ def _generate_image(request):
         f"Título: {article['title']}\nResumo: {article['excerpt']}\n"
         f"Estilo: {config.get('style', '')}\n{request.instructions}"
     )
+    if reviewer_prompt:
+        prompt = f"{prompt.rstrip()}\nInstruções do revisor: {reviewer_prompt}"
     try:
         with OpenAI(api_key=request.api_key, max_retries=0, timeout=120) as client:
             response = client.images.generate(model=model, prompt=prompt, size=config.get("size", "1536x1024"))
@@ -99,7 +101,7 @@ def _generate_image(request):
         error = TransientWriterError if exc.status_code == 429 or exc.status_code >= 500 else WriterError
         body = exc.body if isinstance(exc.body, dict) else {}
         detail = str(body.get("message") or "")[:300]
-        suffix = f": {detail}" if detail else ""
+        suffix = f": {detail}" if detail and reviewer_prompt is None else ""
         raise error(f"a API de imagens retornou HTTP {exc.status_code}{suffix}") from exc
     if not response.data or not response.data[0].b64_json:
         raise WriterError("a API de imagens não devolveu uma imagem")
@@ -114,7 +116,7 @@ def _generate_image(request):
 class AgnoStepRunner:
     def run(self, request: StepRequest) -> StepResult:
         if request.kind == StepKind.IMAGE:
-            return _generate_image(request)
+            return generate_image(request)
 
         agent = request.agent
         context = request.context

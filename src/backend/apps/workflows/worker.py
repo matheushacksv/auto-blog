@@ -28,14 +28,15 @@ from apps.search_console.analytics import topic_opportunities
 from apps.workflows.catalog import KINDS
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
 from apps.workflows.refresh import apply_refresh
-from apps.workflows.runner import StepRequest, StepResult, StepRunner, get_runner
-from apps.workflows.services import Status, Trigger, enqueue_run, run_category_id
+from apps.workflows.runner import StepRequest, StepResult, StepRunner, generate_image, get_runner
+from apps.workflows.services import Status, Trigger, cover_api_key, enqueue_run, run_category_id
 from apps.workflows.transitions import advance
 from core.exceptions import InvalidData, ServiceError
 from core.text import make_excerpt
 
 logger = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
+REVIEW_ENDED = "A execução não está mais aguardando revisão"
 
 
 @transaction.atomic
@@ -90,6 +91,15 @@ def recover_stale_runs(now=None):
             run.retry_at = now
             run.save(update_fields=["retry_at"])
         recovered += 1
+    covers = WorkflowRun.objects.select_for_update(skip_locked=True).filter(context__cover_job__status="running")
+    for run in covers:
+        job = run.context["cover_job"]
+        started_at = job.get("started_at") or job["requested_at"]
+        if started_at and datetime.fromisoformat(started_at) >= now - timedelta(minutes=10):
+            continue
+        _finish_cover_job(job, now, "O tempo de geração da capa expirou")
+        run.save(update_fields=["context"])
+        recovered += 1
     return recovered
 
 
@@ -134,6 +144,9 @@ def _enter_waiting(run, step, attempt, now):
 def apply_approval_decision(run, step, attempt, now, *, action, decision, decided_by, comment):
     resolve(f"approval:{run.pk}")
     context = run.context
+    job = context.get("cover_job")
+    if job and job["status"] in {"pending", "running"}:
+        _finish_cover_job(job, now, REVIEW_ENDED)
     context.setdefault("visits", {})
     context["visits"][step["key"]] = attempt.iteration
     output = {
@@ -358,6 +371,67 @@ def _publish_refresh(run, status):
     return {"article_id": target.pk, "slug": target.slug, "status": target.status, "refreshed": refreshed}
 
 
+def _store_cover(run, result):
+    uploaded = SimpleUploadedFile("capa.png", result.image_bytes, content_type="image/png")
+    return store_media(uploaded, uploaded_by=run.created_by)
+
+
+def _finish_cover_job(job, now, error=""):
+    job.pop("started_at", None)
+    job.update(status="failed" if error else "done", error=error, finished_at=_iso(now))
+
+
+@transaction.atomic
+def claim_cover_job(now):
+    run = (
+        WorkflowRun.objects.select_for_update(skip_locked=True)
+        .filter(status=Status.WAITING, context__cover_job__status="pending")
+        .order_by("context__cover_job__requested_at", "pk").first()
+    )
+    if run:
+        run.context["cover_job"].update(status="running", started_at=_iso(now))
+        run.save(update_fields=["context"])
+    return run
+
+
+def execute_cover_job(run):
+    job = run.context["cover_job"]
+    step = next((item for item in run.workflow_steps if item["kind"] == StepKind.IMAGE), {})
+    error = ""
+    try:
+        request = StepRequest(
+            kind=StepKind.IMAGE, instructions=step.get("instructions", ""), config=step.get("config", {}),
+            context=run.context, topic=run.topic, api_key=cover_api_key(),
+        )
+        result = generate_image(request, reviewer_prompt=job["prompt"])
+        media = _store_cover(run, result)
+    except (WriterError, ServiceError) as exc:
+        error = str(exc) if not isinstance(exc, InvalidData) else "Não foi possível salvar a capa"
+    except Exception:
+        error = "Não foi possível gerar ou salvar a capa"
+
+    with transaction.atomic():
+        locked = WorkflowRun.objects.select_for_update().get(pk=run.pk)
+        current = locked.context.get("cover_job")
+        # A aprovação ou a recuperação de um job expirado pode ter encerrado esta tentativa.
+        if current != job:
+            return
+        if locked.status != Status.WAITING:
+            error = REVIEW_ENDED
+        fields = ["context"]
+        if not error:
+            locked.context["cover_image_url"] = media.url
+            locked.input_tokens += result.input_tokens
+            locked.output_tokens += result.output_tokens
+            fields.extend(["input_tokens", "output_tokens"])
+            attempt = locked.steps.filter(kind=StepKind.IMAGE).order_by("-started_at", "-pk").first()
+            if attempt:
+                attempt.output.update(cover_image_url=media.url, media_id=media.pk)
+                attempt.save(update_fields=["output"])
+        _finish_cover_job(current, timezone.now(), error)
+        locked.save(update_fields=fields)
+
+
 def _advance(run, step, attempt, result):
     context = run.context
     output = result.output
@@ -371,8 +445,7 @@ def _advance(run, step, attempt, result):
             context.pop("approval_editor_id", None)
             context["article"] = output["article"]
         case StepKind.IMAGE:
-            uploaded = SimpleUploadedFile("capa.png", result.image_bytes, content_type="image/png")
-            media = store_media(uploaded, uploaded_by=run.created_by)
+            media = _store_cover(run, result)
             output = {**output, "cover_image_url": media.url, "media_id": media.pk}
             context["cover_image_url"] = media.url
         case StepKind.REVIEW:
@@ -504,6 +577,10 @@ def run_workflow_tick(runner: StepRunner | None = None, now=None) -> int:
     expired = expire_approvals(now)
     recover_stale_runs(now)
     enqueue_recurring_runs(now)
+    cover = claim_cover_job(now)
+    if cover:
+        execute_cover_job(cover)
+        return 1
     claimed = claim_next_step(now)
     if claimed is None:
         return 1 if expired else 0

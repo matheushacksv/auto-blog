@@ -3,7 +3,7 @@ from datetime import timedelta
 import pytest
 from django.utils import timezone
 
-from apps.workflows.worker import run_workflow_tick
+from apps.workflows.worker import claim_cover_job, run_workflow_tick
 
 pytestmark = pytest.mark.django_db
 
@@ -193,6 +193,7 @@ def test_run_schedule_cancel_retry_and_conflicts(staff_api, workflow_factory):
     ("delete", "/workflows/1", None), ("post", "/workflows/1/runs", {}),
     ("get", "/workflow-runs", None), ("get", "/workflow-runs/1", None),
     ("post", "/workflow-runs/1/cancel", {}), ("post", "/workflow-runs/1/retry", {}),
+    ("post", "/workflow-runs/1/cover", {}),
     ("post", "/workflows/runs/1/approval", {"action": "approve"}),
     ("get", "/review-queue", None), ("get", "/review-queue/count", None),
 ])
@@ -200,3 +201,31 @@ def test_all_routes_are_staff_only(api, reader_api, method, path, data):
     args = (path,) if data is None else (path, data)
     assert getattr(api, method)(*args).status_code == 401
     assert getattr(reader_api, method)(*args).status_code == 403
+
+
+def test_queue_cover(staff_api, staff, workflow_factory, credential_factory):
+    workflow = workflow_factory(("draft", "approval"))
+    run = staff_api.post(f"/workflows/{workflow.pk}/runs", {}).json()
+    ref = f"/workflow-runs/{run['id']}"
+    url = f"{ref}/cover"
+    assert run["cover_image_url"] is None and run["cover_job"] is None
+    assert staff_api.post(url, {}).status_code == 409
+    run_workflow_tick()
+    run_workflow_tick()
+    response = staff_api.post(url, {})
+    assert response.status_code == 400 and "OpenAI" in response.json()["detail"]
+    credential_factory(staff, "openai")
+    assert staff_api.post(url, {"prompt": "a" * 1001}).status_code == 422
+    response = staff_api.post(url, {"prompt": "Mais luz"})
+    assert response.status_code == 202
+    job = response.json()["cover_job"]
+    assert job["requested_at"]
+    assert job == {
+        "status": "pending", "prompt": "Mais luz", "error": "",
+        "requested_at": job["requested_at"], "finished_at": None,
+    }
+    assert staff_api.get(ref).json()["cover_job"] == job
+    assert staff_api.post(url, {}).status_code == 409
+    claim_cover_job(timezone.now())
+    assert staff_api.get(ref).json()["cover_job"] == {**job, "status": "running"}
+    assert staff_api.post(url, {}).status_code == 409

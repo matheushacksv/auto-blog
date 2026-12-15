@@ -293,6 +293,23 @@ export interface WorkflowStepRun {
   finished_at: string | null
 }
 
+export type CoverJobStatus = 'pending' | 'running' | 'done' | 'failed'
+
+/** Trabalho de regeneração da capa (`POST /workflow-runs/{id}/cover`). */
+export interface CoverJob {
+  status: CoverJobStatus
+  prompt: string
+  error: string
+  requested_at: string | null
+  finished_at: string | null
+}
+
+/** Corpo de `POST /workflow-runs/{id}/cover`. */
+export interface CoverRegenerateInput {
+  /** Instruções extras para a nova capa (até 1000 caracteres). */
+  prompt?: string
+}
+
 /** `WorkflowRunOut` (com as etapas executadas e o snapshot do fluxo). */
 export interface WorkflowRunDetail extends WorkflowRunListItem {
   steps: WorkflowStepRun[]
@@ -303,6 +320,9 @@ export interface WorkflowRunDetail extends WorkflowRunListItem {
   refresh: RunRefresh | null
   /** Texto anterior do artigo alvo, gravado ao aplicar a atualização. */
   previous_article: PreviousArticle | null
+  /** Capa atual da execução (a regerada vence a das etapas). Ausente em backends antigos. */
+  cover_image_url?: string | null
+  cover_job?: CoverJob | null
 }
 
 /** Corpo de `POST /workflows/{id}/runs`. */

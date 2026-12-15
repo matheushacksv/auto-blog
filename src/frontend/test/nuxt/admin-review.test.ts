@@ -108,7 +108,28 @@ registerEndpoint('/admin-api/review-queue/count', () => {
   countCalls++
   return countValue
 })
-registerEndpoint('/admin-api/workflow-runs/5', () => runDetail)
+registerEndpoint('/admin-api/workflow-runs/5', () => {
+  detailGets++
+  if (pollScript.length) runDetail = pollScript.length > 1 ? pollScript.shift()! : pollScript[0]!
+  return runDetail
+})
+let detailGets = 0
+let pollScript: WorkflowRunDetail[] = []
+let coverPosts: any[] = []
+let coverError: ReturnType<typeof createError> | null = null
+registerEndpoint('/admin-api/workflow-runs/5/cover', {
+  method: 'POST',
+  handler: async (event) => {
+    coverPosts.push(await readBody(event))
+    if (coverError) {
+      const err = coverError
+      coverError = null
+      throw err
+    }
+    runDetail = { ...runDetail, cover_job: coverJob('running') }
+    return runDetail
+  },
+})
 registerEndpoint('/admin-api/workflows/runs/5/approval', {
   method: 'POST',
   handler: async (event) => {
@@ -176,6 +197,10 @@ beforeEach(() => {
   patches = []
   approvalError = null
   refreshCalls = []
+  detailGets = 0
+  pollScript = []
+  coverPosts = []
+  coverError = null
 })
 
 async function mountReview(route = '/admin/revisao') {
@@ -202,6 +227,103 @@ describe('capa e prévia no painel', () => {
     const w = await mountReview()
     await openPanel(w)
     expect(w.find('[data-testid="review-cover"]').text()).toBe('Sem capa gerada')
+  })
+})
+
+const coverJob = (status: 'pending' | 'running' | 'done' | 'failed', error = '') => ({
+  status, prompt: 'azul', error, requested_at: '2026-12-14T14:00:00Z', finished_at: null,
+})
+
+describe('regerar a capa', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  async function start(w: Awaited<ReturnType<typeof mountReview>>, script: WorkflowRunDetail[] = [], prompt = 'fundo azul') {
+    await openPanel(w)
+    await vi.waitFor(() => expect(w.find('[data-testid="review-cover"] img').exists()).toBe(true))
+    pollScript = script
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await byLabel(w, 'Instruções para a nova capa (opcional)').setValue(prompt)
+    await w.findAll('button').find((b) => b.text().includes('Regerar capa'))!.trigger('click')
+    await vi.waitFor(() => expect(coverPosts.length).toBe(1))
+    await flushPromises()
+  }
+  const tick = async () => { await vi.advanceTimersByTimeAsync(3000); await flushPromises() }
+  const regenBtn = (w: Awaited<ReturnType<typeof mountReview>>) => w.findAll('button').find((b) => b.text().includes('Regerar capa'))!
+
+  it('envia o prompt, consulta a cada 3 s e troca a capa ao concluir', async () => {
+    const w = await mountReview()
+    await start(w, [
+      { ...fullRunDetail(), cover_job: coverJob('running') },
+      { ...fullRunDetail(), cover_image_url: 'https://cdn.test/nova.webp', cover_job: { ...coverJob('done'), finished_at: '2026-12-14T14:01:00Z' } },
+    ])
+    expect(coverPosts).toEqual([{ prompt: 'fundo azul' }])
+    expect(w.find('[role="status"]').exists()).toBe(true)
+    expect(w.text()).toContain('Gerando nova capa… pode levar até 1 minuto')
+    expect(regenBtn(w).attributes('disabled')).toBeDefined()
+    const before = detailGets
+    await tick()
+    expect(detailGets).toBe(before + 1)
+    expect(w.text()).toContain('Gerando nova capa')
+    await tick()
+    expect(w.find('[data-testid="review-cover"] img').attributes('src')).toBe('https://cdn.test/nova.webp')
+    expect(w.text()).not.toContain('Gerando nova capa')
+    expect(regenBtn(w).attributes('disabled')).toBeUndefined()
+    expect((useState('adminToasts').value as any[]).some((t) => t.kind === 'success' && t.message.includes('Nova capa'))).toBe(true)
+    const polls = detailGets
+    await tick()
+    expect(detailGets).toBe(polls)
+  })
+
+  it('mostra o erro do trabalho quando falha', async () => {
+    const w = await mountReview()
+    await start(w, [{ ...fullRunDetail(), cover_job: coverJob('failed', 'A OpenAI recusou o pedido.') }])
+    await tick()
+    expect(w.find('[role="alert"]').text()).toContain('A OpenAI recusou o pedido.')
+    expect(w.find('[data-testid="review-cover"] img').attributes('src')).toBe('https://cdn.test/capa-run.webp')
+    expect(regenBtn(w).attributes('disabled')).toBeUndefined()
+  })
+
+  it('mostra o detalhe de erro do POST (409/400)', async () => {
+    const w = await mountReview()
+    coverError = createError({ statusCode: 400, data: { detail: 'Configure a chave da OpenAI.' } })
+    await start(w)
+    expect(w.find('[role="alert"]').text()).toContain('Configure a chave da OpenAI.')
+    expect(detailGets).toBe(1)
+  })
+
+  it('para de consultar ao fechar o painel', async () => {
+    const w = await mountReview()
+    await start(w, [{ ...fullRunDetail(), cover_job: coverJob('running') }])
+    await tick()
+    const n = detailGets
+    await w.findAll('button').find((b) => b.text() === 'Fechar')!.trigger('click')
+    await tick()
+    await tick()
+    expect(detailGets).toBe(n)
+  })
+
+  it('retoma a consulta se abrir com trabalho em andamento e prefere cover_image_url', async () => {
+    runDetail = { ...fullRunDetail(), cover_image_url: 'https://cdn.test/atual.webp', cover_job: coverJob('pending') }
+    pollScript = [runDetail, { ...fullRunDetail(), cover_image_url: 'https://cdn.test/pronta.webp', cover_job: coverJob('done') }]
+    const w = await mountReview()
+    await vi.waitFor(() => expect(w.find('[data-run="5"]').exists()).toBe(true))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await w.find('[data-run="5"] button').trigger('click')
+    await vi.waitFor(() => expect(w.find('[data-testid="review-cover"] img').attributes('src')).toBe('https://cdn.test/atual.webp'))
+    expect(w.text()).toContain('Gerando nova capa')
+    await tick()
+    await tick()
+    expect(w.find('[data-testid="review-cover"] img').attributes('src')).toBe('https://cdn.test/pronta.webp')
+  })
+
+  it('a prévia do blog usa a capa nova', async () => {
+    localStorage.clear()
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const w = await mountReview()
+    await start(w, [{ ...fullRunDetail(), cover_image_url: 'https://cdn.test/nova.webp', cover_job: coverJob('done') }])
+    await tick()
+    await w.findAll('button').find((b) => b.text().includes('Ver no blog'))!.trigger('click')
+    expect(JSON.parse(localStorage.getItem('ge-blog-preview:run-5')!).payload.cover_image_url).toBe('https://cdn.test/nova.webp')
   })
 })
 

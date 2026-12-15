@@ -7,6 +7,7 @@ import {
   altFromFilename, bulletList, callout, diagram, heading, imageMarkdown, insertBlock, link, orderedList, quote, table, wrapSelection,
   type Edit,
 } from '~/utils/markdown-edit'
+import { findMermaidFences } from '~/utils/mermaid-model'
 import { checkImageFile, MEDIA_ACCEPT } from '~/utils/media'
 
 /**
@@ -30,6 +31,8 @@ watch(tab, t => emit('tab-change', t))
 const showPreviewTab = computed(() => props.preview)
 const uploading = ref(false)
 const tabId = useId()
+const diagramsOpen = ref(false)
+const hasDiagrams = computed(() => findMermaidFences(props.modelValue).length > 0)
 
 const rendered = computed(() => (tab.value === 'preview' ? renderArticle(props.modelValue).html : ''))
 const words = computed(() => wordCount(props.modelValue))
@@ -134,6 +137,9 @@ function onTabKey(e: KeyboardEvent) {
         <button type="button" class="tool img" :disabled="uploading" aria-label="Inserir imagem" title="Inserir imagem" @click="file?.click()">
           <AppIcon name="image" :size="16" /><span class="img-label">{{ uploading ? 'Enviando…' : 'Imagem' }}</span>
         </button>
+        <button v-if="hasDiagrams" type="button" class="tool img" data-testid="edit-diagrams" @click="diagramsOpen = true">
+          <AppIcon name="pencil" :size="16" /><span class="img-label">Editar diagramas</span>
+        </button>
         <input ref="file" type="file" class="sr-only" :accept="MEDIA_ACCEPT" tabindex="-1" aria-hidden="true" @change="onImage">
       </div>
     </div>
@@ -156,6 +162,8 @@ function onTabKey(e: KeyboardEvent) {
       <ArticleBody v-if="modelValue.trim()" :html="rendered" />
       <p v-else class="none">Nada para pré-visualizar ainda.</p>
     </div>
+
+    <AdminDiagramEditor v-model:open="diagramsOpen" :markdown="modelValue" @apply="emit('update:modelValue', $event)" />
 
     <p class="stats" aria-live="polite">{{ words }} {{ words === 1 ? 'palavra' : 'palavras' }} · cerca de {{ minutes }} min de leitura</p>
   </div>

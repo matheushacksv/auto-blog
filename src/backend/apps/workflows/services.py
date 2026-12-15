@@ -13,11 +13,12 @@ from apps.agents.schemas import _clean_cron
 from apps.agents.scheduling import scheduled_next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, _resolve_category
 from apps.articles.models import Article, Category
+from apps.credentials.services import get_api_key
 from apps.notifications.services import resolve
 from apps.workflows import catalog
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStep, WorkflowStepRun
 from apps.workflows.transitions import validate_transitions
-from core.exceptions import Conflict, InvalidData, NotFound
+from core.exceptions import Conflict, InvalidData, NotFound, ServiceError
 from core.permissions import ensure_staff
 
 Status = GenerationJob.Status
@@ -333,6 +334,33 @@ def simulate_saved_workflow_service(user, workflow_id, scenario):
 
 
 # ---------- Aprovação manual ----------
+
+
+def cover_api_key():
+    message = "Configure uma chave válida da OpenAI para gerar a capa."
+    try:
+        key = get_api_key("openai")
+    except InvalidData as exc:
+        raise ServiceError(message, code=exc.code) from exc
+    if not key.strip():
+        raise ServiceError(message, code="credential_missing")
+    return key
+
+
+@transaction.atomic
+def regenerate_cover_service(user, run_id, prompt=""):
+    run = get_run_service(user, run_id, lock=True)
+    if run.status != Status.WAITING:
+        raise Conflict("A execução não está aguardando revisão", code="run_not_waiting")
+    if (run.context.get("cover_job") or {}).get("status") in {"pending", "running"}:
+        raise Conflict("A geração da capa já está em andamento", code="cover_job_active")
+    cover_api_key()
+    run.context["cover_job"] = {
+        "status": "pending", "prompt": prompt.strip(), "error": "",
+        "requested_at": timezone.now().isoformat(), "finished_at": None,
+    }
+    run.save(update_fields=["context"])
+    return run
 
 
 @transaction.atomic

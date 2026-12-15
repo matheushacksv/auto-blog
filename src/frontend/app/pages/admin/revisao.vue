@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ReviewArticle, ReviewPendingRefresh, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
 import type {
-  ApprovalAction, ApprovalArticleInput, ApprovalInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
+  ApprovalAction, ApprovalArticleInput, ApprovalInput, CoverJob, CoverRegenerateInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
 import { findPhrase } from '~/utils/analysis'
@@ -77,6 +77,8 @@ function articleFromRunDetail(detail: WorkflowRunDetail): WorkflowArticleOutput 
 
 /** Última capa gerada pelo fluxo (etapa de imagem) e fontes consultadas, vistas no detalhe da execução. */
 function coverFromRunDetail(detail: WorkflowRunDetail): string | null {
+  // A capa regerada (campo do detalhe) vence a das etapas.
+  if (detail.cover_image_url) return detail.cover_image_url
   for (const stepRun of [...(detail.steps ?? [])].reverse()) {
     if (stepRun.output?.cover_image_url) return stepRun.output.cover_image_url
   }
@@ -97,9 +99,92 @@ const runCategory = ref<{ name: string; slug: string } | null>(null)
 const runAuthor = ref('')
 watch(coverUrl, () => (coverFailed.value = false))
 
+// ---------- Regerar a capa ----------
+
+const COVER_POLL_MS = 3000
+/** ~4 minutos de espera no total (80 consultas a cada 3 s). */
+const COVER_POLL_MAX = 80
+const coverPrompt = ref('')
+const coverJob = ref<CoverJob | null>(null)
+const coverError = ref('')
+const coverStarting = ref(false)
+const generatingCover = computed(() => coverStarting.value || coverJob.value?.status === 'pending' || coverJob.value?.status === 'running')
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let pollToken = 0
+
+function stopCoverPolling() {
+  pollToken++
+  clearTimeout(pollTimer)
+  pollTimer = undefined
+}
+
+/** Aplica o detalhe da execução à capa; `announce` mostra o resultado do trabalho (toast / erro). */
+function applyCoverDetail(detail: WorkflowRunDetail, announce: boolean) {
+  const job = detail.cover_job ?? null
+  coverJob.value = job
+  if (job?.status === 'done') {
+    coverUrl.value = coverFromRunDetail(detail)
+    if (announce) toast.success('Nova capa gerada.')
+  } else if (job?.status === 'failed' && announce) {
+    coverError.value = job.error || 'Não foi possível gerar a nova capa.'
+  }
+}
+
+function pollCover(runId: number) {
+  stopCoverPolling()
+  const token = pollToken
+  let polls = 0
+  const tick = async () => {
+    if (token !== pollToken || reviewingId.value !== runId) return
+    polls++
+    try {
+      const detail = await api.get<WorkflowRunDetail>(`/workflow-runs/${runId}`)
+      if (token !== pollToken || reviewingId.value !== runId) return
+      applyCoverDetail(detail, true)
+      if (detail.cover_job?.status !== 'pending' && detail.cover_job?.status !== 'running') return
+    } catch {
+      // Falha de rede passageira: tenta de novo no próximo ciclo.
+    }
+    if (polls >= COVER_POLL_MAX) {
+      coverJob.value = null
+      coverError.value = 'A nova capa está demorando mais que o esperado. Atualize a página para conferir.'
+      return
+    }
+    pollTimer = setTimeout(tick, COVER_POLL_MS)
+  }
+  pollTimer = setTimeout(tick, COVER_POLL_MS)
+}
+
+async function regenerateCover() {
+  const run = reviewingRun.value
+  if (!run || generatingCover.value) return
+  coverError.value = ''
+  coverStarting.value = true
+  const body: CoverRegenerateInput = {}
+  const text = coverPrompt.value.trim()
+  if (text) body.prompt = text
+  try {
+    const detail = await api.post<WorkflowRunDetail>(`/workflow-runs/${run.run_id}/cover`, body)
+    if (reviewingId.value !== run.run_id) return
+    applyCoverDetail(detail, true)
+    if (detail.cover_job?.status === 'pending' || detail.cover_job?.status === 'running') pollCover(run.run_id)
+  } catch (e) {
+    coverError.value = e instanceof AdminApiError ? e.message : 'Não foi possível gerar a nova capa.'
+    toast.error(coverError.value)
+  } finally {
+    coverStarting.value = false
+  }
+}
+onBeforeUnmount(stopCoverPolling)
+
 async function openReview(run: ReviewWaitingRun) {
+  stopCoverPolling()
   reviewingId.value = run.run_id
   coverUrl.value = null
+  coverJob.value = null
+  coverError.value = ''
+  coverPrompt.value = ''
+  coverStarting.value = false
   runSources.value = []
   runCategory.value = null
   runAuthor.value = ''
@@ -118,6 +203,9 @@ async function openReview(run: ReviewWaitingRun) {
         if (full) fillForm(run, full)
       }
       coverUrl.value = coverFromRunDetail(detail)
+      // Trabalho de capa já em andamento (aberto em outra sessão): retoma a consulta.
+      applyCoverDetail(detail, false)
+      if (detail.cover_job?.status === 'pending' || detail.cover_job?.status === 'running') pollCover(run.run_id)
       runSources.value = sourcesFromRunDetail(detail)
       runAuthor.value = detail.created_by?.name ?? ''
     }
@@ -162,6 +250,8 @@ function selectPhrase(phrase: string) {
 }
 
 function closeReview() {
+  stopCoverPolling()
+  coverStarting.value = false
   previewing.value = false
   reviewingId.value = null
   loadingArticle.value = false
@@ -222,6 +312,7 @@ async function sendDecision(action: ApprovalAction) {
           : 'Execução rejeitada; artigo salvo como rascunho.',
     )
     askReject.value = false
+    stopCoverPolling()
     reviewingId.value = null
     comment.value = ''
     await reloadQueue()
@@ -388,6 +479,18 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
                 @error="coverFailed = true"
               >
               <p v-else class="cover-none">Sem capa gerada</p>
+            </div>
+            <div class="cover-regen">
+              <AdminField label="Instruções para a nova capa (opcional)" hint="Gera uma nova imagem com a OpenAI (usa créditos).">
+                <AdminTextarea v-model="coverPrompt" :rows="2" :maxlength="1000" :disabled="generatingCover" />
+              </AdminField>
+              <div class="cover-actions">
+                <button type="button" class="btn btn-ghost btn-sm" :disabled="generatingCover" :aria-busy="generatingCover" @click="regenerateCover">
+                  <AppIcon name="refresh-cw" :size="14" /> Regerar capa
+                </button>
+                <p v-if="generatingCover" class="cover-status" role="status">Gerando nova capa… pode levar até 1 minuto</p>
+              </div>
+              <p v-if="coverError" class="cover-error" role="alert">{{ coverError }}</p>
             </div>
             <p v-if="runCategory" class="cover-meta">Categoria: {{ runCategory.name }}</p>
             <p v-if="loadingArticle" class="muted" role="status">Carregando artigo…</p>
@@ -602,6 +705,10 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .cover-box { display: grid; place-items: center; max-width: 640px; margin: 0 0 8px; overflow: hidden; border-radius: var(--a-radius); background: #e9ece8; aspect-ratio: 16 / 9; max-height: 360px; }
 .cover-box img { width: 100%; height: 100%; object-fit: cover; }
 .cover-none { margin: 0; font-size: 13px; color: var(--muted); }
+.cover-regen { display: grid; gap: 8px; max-width: 640px; margin: 0 0 14px; min-width: 0; }
+.cover-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cover-status { margin: 0; font-size: 13px; color: var(--muted); }
+.cover-error { margin: 0; font-size: 13px; color: var(--a-danger); overflow-wrap: anywhere; }
 .cover-meta { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .review-grid { display: grid; gap: 16px; min-width: 0; }
 .analysis-wrap { min-width: 0; }

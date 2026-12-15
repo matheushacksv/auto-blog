@@ -50,7 +50,11 @@ async function drawDiagrams() {
     securityLevel: 'strict',
     theme: 'base',
     fontFamily: cssVar(style, '--font', 'sans-serif'),
+    // Espaçamentos menores que o padrão: o diagrama apoia o texto, não ocupa a tela.
+    flowchart: { nodeSpacing: 28, rankSpacing: 32, padding: 10 },
+    mindmap: { padding: 8 },
     themeVariables: {
+      fontSize: '14px',
       background: white,
       primaryColor: mint,
       primaryTextColor: ink,
@@ -87,7 +91,12 @@ async function drawDiagrams() {
       node?.setAttribute('aria-label', DIAGRAM_LABEL[kind] ?? 'Diagrama')
       // Diagrama largo: em vez de encolher até ficar ilegível, mantém um tamanho mínimo e rola de lado.
       const natural = node?.viewBox?.baseVal?.width ?? 0
-      if (node && natural > 0) node.style.minWidth = `${Math.round(Math.min(natural, MIN_DIAGRAM_WIDTH))}px`
+      if (node && natural > 0) {
+        // Largura natural explícita: com width 100% a caixa (fit-content) não teria de onde medir.
+        node.style.width = `${Math.round(natural)}px`
+        node.style.maxWidth = '100%'
+        node.style.minWidth = `${Math.round(Math.min(natural, MIN_DIAGRAM_WIDTH))}px`
+      }
       fig.dataset.rendered = 'true'
     } catch {
       if (mine !== run) return
@@ -223,9 +232,13 @@ onBeforeUnmount(() => { run++ })
 
 /* Diagrama Mermaid: o SVG rola de lado dentro da figura em vez de estourar a página. */
 .prose :deep(figure.diagram) {
+  /* A caixa abraça o diagrama e fica centralizada, em vez de ocupar a coluna inteira. */
+  width: fit-content;
+  min-width: min(100%, 360px);
   max-width: 100%;
+  margin-inline: auto;
   overflow-x: auto;
-  padding: 18px;
+  padding: 14px 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--white);

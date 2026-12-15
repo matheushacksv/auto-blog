@@ -25,6 +25,8 @@ const props = withDefaults(
     loading?: boolean
     /** Diálogo mais largo (560px), para conteúdo com formulário. */
     wide?: boolean
+    /** Ainda mais largo (960px), para editores com prévia ao lado. */
+    xwide?: boolean
   }>(),
   { confirmLabel: 'Confirmar', cancelLabel: 'Cancelar' },
 )
@@ -78,7 +80,7 @@ function onClick(e: MouseEvent) {
 </script>
 
 <template>
-  <dialog ref="dlg" class="dialog" :class="{ wide }" :aria-labelledby="`${uid}-t`" :aria-describedby="`${uid}-d`" @cancel="onNativeCancel" @click="onClick">
+  <dialog ref="dlg" class="dialog" :class="{ wide, xwide }" :aria-labelledby="`${uid}-t`" :aria-describedby="`${uid}-d`" @cancel="onNativeCancel" @click="onClick">
     <div class="box">
       <h2 :id="`${uid}-t`" class="title">{{ title }}</h2>
       <div :id="`${uid}-d`" class="msg"><slot>{{ message }}</slot></div>
@@ -103,6 +105,7 @@ function onClick(e: MouseEvent) {
 <style scoped>
 .dialog { width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-x: hidden; overflow-y: auto; padding: 0; border: 0; border-radius: var(--radius); background: var(--white); color: var(--ink); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35); }
 .dialog.wide { width: min(560px, calc(100% - 32px)); }
+.dialog.xwide { width: min(980px, calc(100% - 32px)); }
 .dialog::backdrop { background: rgba(5, 5, 5, 0.6); }
 .box { padding: 24px; }
 .title { font-size: 18px; font-weight: 650; letter-spacing: -0.02em; }

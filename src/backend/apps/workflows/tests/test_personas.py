@@ -20,6 +20,7 @@ def test_fixed_publication(staff, staff_api, workflow_factory, change):
     path = f"/workflow-runs/{run.pk}"
     assert staff_api.get(path).json()["persona"] == {
         "id": persona.pk, "name": "Ana", "slug": "ana", "role": "Editora", "avatar_url": None,
+        "avatar_focus": {"x": 50, "y": 50, "zoom": 1},
     }
     if change == "delete":
         persona.delete()

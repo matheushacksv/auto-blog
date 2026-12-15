@@ -34,7 +34,7 @@ const loading = computed(() => status.value === 'pending' && !data.value.length)
     <ul v-else class="grid" aria-label="Personas">
       <li v-for="p in data" :key="p.id" class="persona" :class="{ off: !p.is_active }" data-testid="persona-card">
         <div class="top">
-          <AuthorAvatar :name="p.name" :src="p.avatar_url" :size="56" />
+          <AuthorAvatar :name="p.name" :src="p.avatar_url" :focus="p.avatar_focus" :size="56" />
           <div class="id">
             <h2 class="name"><NuxtLink :to="`/admin/personas/${p.id}`" class="stretched">{{ p.name }}</NuxtLink></h2>
             <p v-if="p.role" class="role">{{ p.role }}</p>

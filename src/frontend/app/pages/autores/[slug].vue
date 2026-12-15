@@ -79,7 +79,7 @@ useHead({
   <div v-if="author">
     <header id="hero" class="author-head">
       <div class="container head-inner">
-        <AuthorAvatar :name="author.name" :src="author.avatar_url" :size="112" class="photo" />
+        <AuthorAvatar :name="author.name" :src="author.avatar_url" :focus="author.avatar_focus" :size="112" class="photo" />
         <div class="info">
           <span class="label">Autor</span>
           <h1 class="section-title">{{ author.name }}</h1>

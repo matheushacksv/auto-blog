@@ -6,12 +6,23 @@ from ninja import Schema
 from pydantic import Field, HttpUrl, model_validator
 
 
+class AvatarFocus(Schema):
+    x: float = Field(default=50, ge=0, le=100)
+    y: float = Field(default=50, ge=0, le=100)
+    zoom: float = Field(default=1, ge=1, le=3)
+
+
+def persona_focus(persona) -> AvatarFocus:
+    return AvatarFocus(x=persona.avatar_x, y=persona.avatar_y, zoom=persona.avatar_zoom)
+
+
 class PersonaPatch(Schema):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     slug: str | None = Field(default=None, max_length=100)
     role: str | None = Field(default=None, max_length=100)
     bio: str | None = Field(default=None, max_length=800)
     avatar_url: HttpUrl | None = Field(default=None, max_length=200)
+    avatar_focus: AvatarFocus | None = None
     linkedin_url: HttpUrl | None = Field(default=None, max_length=200)
     category_ids: list[int] | None = None
     is_active: bool | None = None
@@ -49,10 +60,15 @@ class PersonaRefOut(Schema):
     name: str
     slug: str
     avatar_url: str | None
+    avatar_focus: AvatarFocus
 
     @staticmethod
     def resolve_avatar_url(obj):
         return obj.avatar_url or None
+
+    @staticmethod
+    def resolve_avatar_focus(obj):
+        return persona_focus(obj)
 
 
 class RunPersonaOut(PersonaRefOut):

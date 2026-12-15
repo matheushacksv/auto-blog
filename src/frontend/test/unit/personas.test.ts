@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  articleCountLabel, authorLink, authorPersonLd, buildPersonaPayload, compatiblePersonas, deletePersonaWarning,
+  articleCountLabel, authorLink, avatarImageStyle, dragFocus, normalizeFocus, authorPersonLd, buildPersonaPayload, compatiblePersonas, deletePersonaWarning,
   effectivePersonaCategory, emptyPersonaForm, personaAllowsCategory, personaToForm, profilePageLd, randomPoolPersonas, validatePersona,
 } from '../../app/utils/personas'
 import { authorPath } from '../../shared/utils/url'
@@ -59,7 +59,7 @@ describe('formulário da persona', () => {
 
   it('POST envia tudo, com URLs vazias como null e slug vazio omitido', () => {
     expect(buildPersonaPayload({ ...emptyPersonaForm(), name: ' Ana ', category_ids: [1] })).toEqual({
-      name: 'Ana', role: '', bio: '', avatar_url: null, linkedin_url: null, category_ids: [1], is_active: true,
+      name: 'Ana', role: '', bio: '', avatar_url: null, avatar_focus: { x: 50, y: 50, zoom: 1 }, linkedin_url: null, category_ids: [1], is_active: true,
     })
   })
 
@@ -146,5 +146,27 @@ describe('autor público', () => {
     const xml = buildSitemap('https://blog.test', [{ path: authorPath('ana'), lastmod: '2026-12-10T12:00:00Z' }])
     expect(xml).toContain('<loc>https://blog.test/autores/ana</loc>')
     expect(xml).toContain('<lastmod>2026-12-10T12:00:00.000Z</lastmod>')
+  })
+})
+
+describe('enquadramento da foto', () => {
+  it('normaliza ausente/inválido e limita faixas', () => {
+    expect(normalizeFocus()).toEqual({ x: 50, y: 50, zoom: 1 })
+    expect(normalizeFocus({ x: -5, y: 140, zoom: 9 })).toEqual({ x: 0, y: 100, zoom: 3 })
+    expect(normalizeFocus({ x: Number.NaN, zoom: 0.2 })).toEqual({ x: 50, y: 50, zoom: 1 })
+  })
+  it('estilo da imagem', () => {
+    expect(avatarImageStyle({ x: 20, y: 80, zoom: 2 })).toEqual({ objectPosition: '20% 80%', transform: 'scale(2)', transformOrigin: '20% 80%' })
+  })
+  it('arrastar para a direita/baixo diminui x/y; clamp 0–100', () => {
+    const start = { x: 50, y: 50, zoom: 1 }
+    expect(dragFocus(start, 10, 0, 100)).toEqual({ x: 40, y: 50, zoom: 1 })
+    expect(dragFocus(start, 0, 20, 100, 200)).toEqual({ x: 50, y: 40, zoom: 1 })
+    expect(dragFocus(start, -1000, 1000, 100)).toEqual({ x: 100, y: 0, zoom: 1 })
+  })
+  it('personaToForm usa o padrão sem focus e o PATCH só leva o foco se mudou', () => {
+    const base = personaToForm({ ...personaFx(), avatar_focus: undefined } as never)
+    expect(base.avatar_focus).toEqual({ x: 50, y: 50, zoom: 1 })
+    expect(buildPersonaPayload({ ...base, avatar_focus: { x: 10, y: 50, zoom: 2 } }, base)).toEqual({ avatar_focus: { x: 10, y: 50, zoom: 2 } })
   })
 })

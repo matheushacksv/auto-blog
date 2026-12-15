@@ -1,22 +1,42 @@
 <script setup lang="ts">
-/** Avatar do autor: foto circular da persona; sem foto (ou se ela falhar), as iniciais. */
-const props = withDefaults(defineProps<{ name: string; src?: string | null; size?: number }>(), { src: null, size: 46 })
+import type { AvatarFocus } from '~~/shared/types/personas'
+import { avatarImageStyle } from '~/utils/personas'
+
+/**
+ * Avatar circular da persona, com enquadramento (`focus`): posição e zoom aplicados por CSS, sem
+ * recortar o arquivo. Sem foto (ou se ela falhar), as iniciais.
+ */
+const props = withDefaults(defineProps<{ name: string; src?: string | null; size?: number; focus?: AvatarFocus | null }>(), {
+  src: null,
+  size: 46,
+  focus: null,
+})
 const failed = ref(false)
 watch(() => props.src, () => (failed.value = false))
 const style = computed(() => ({ width: `${props.size}px`, height: `${props.size}px`, fontSize: `${Math.round(props.size * 0.33)}px` }))
+const imgStyle = computed(() => avatarImageStyle(props.focus))
 </script>
 
 <template>
-  <img v-if="src && !failed" class="author-avatar" :src="src" alt="" :style="style" loading="lazy" @error="failed = true">
+  <span v-if="src && !failed" class="author-avatar" :style="style">
+    <img :src="src" alt="" :style="imgStyle" loading="lazy" @error="failed = true">
+  </span>
   <span v-else class="author-avatar initials" aria-hidden="true" :style="style">{{ initials(name) }}</span>
 </template>
 
 <style scoped>
 .author-avatar {
+  display: block;
   flex: none;
-  border-radius: 999px;
-  object-fit: cover;
+  overflow: hidden;
+  border-radius: 50%;
   background: var(--mint);
+}
+.author-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .initials {
   display: grid;

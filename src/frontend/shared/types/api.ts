@@ -1,4 +1,4 @@
-import type { PersonaSummary } from './personas'
+import type { AvatarFocus, PersonaSummary } from './personas'
 
 // Espelho dos schemas do backend (apps/articles/schemas.py e apps/users/schemas.py).
 
@@ -9,6 +9,7 @@ export interface Author {
   slug?: string | null
   role?: string
   avatar_url?: string | null
+  avatar_focus?: AvatarFocus | null
   bio?: string
   kind?: 'persona' | 'user'
 }

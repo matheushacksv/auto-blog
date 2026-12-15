@@ -6,7 +6,7 @@ from ninja import ModelSchema, Schema
 from pydantic import Field, HttpUrl, model_validator
 
 from apps.articles.models import Article, Category, Tag
-from apps.personas.schemas import PersonaRefOut
+from apps.personas.schemas import PersonaRefOut, persona_focus
 from apps.users.schemas import AuthorOut
 from core.text import make_excerpt
 
@@ -113,7 +113,7 @@ def _article_author(obj):
     persona = obj.persona
     return AuthorOut(
         id=persona.pk, name=persona.name, slug=persona.slug, role=persona.role,
-        bio=persona.bio, avatar_url=persona.avatar_url or None, kind="persona",
+        bio=persona.bio, avatar_url=persona.avatar_url or None, avatar_focus=persona_focus(persona), kind="persona",
     )
 
 

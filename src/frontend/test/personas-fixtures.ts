@@ -10,6 +10,7 @@ export const personaFx = (over: Partial<Persona> = {}): Persona => {
     role: 'Consultora de vendas',
     bio: 'Bio curta.',
     avatar_url: null,
+    avatar_focus: { x: 50, y: 50, zoom: 1 },
     linkedin_url: null,
     categories: [],
     is_active: true,

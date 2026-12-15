@@ -73,7 +73,7 @@ const asMode = (v: string): PersonaMode => (v === 'fixed' || v === 'random' ? v 
         <p v-if="!hasCategory" class="hint">Escolha uma categoria para ver as personas.</p>
         <ul v-else-if="pool.length" class="people">
           <li v-for="p in pool" :key="p.id">
-            <AuthorAvatar :name="p.name" :src="p.avatar_url" :size="28" />
+            <AuthorAvatar :name="p.name" :src="p.avatar_url" :focus="p.avatar_focus" :size="28" />
             <span>{{ p.name }}</span>
           </li>
         </ul>

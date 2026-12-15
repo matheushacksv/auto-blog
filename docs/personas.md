@@ -37,6 +37,8 @@ Novo app `apps/personas`, com o modelo `Persona`:
 | `role` | Cargo ou título. Opcional, até 100 caracteres. |
 | `bio` | Opcional, até 800 caracteres. |
 | `avatar_url` | URL, como `cover_image_url`. Upload pelo fluxo de mídia existente. |
+| `avatar_x`, `avatar_y` | Float 0–100, padrão 50. Posição da foto no círculo (`object-position` em %). |
+| `avatar_zoom` | Float 1–3, padrão 1. Zoom da foto no círculo. |
 | `linkedin_url` | URL opcional. |
 | `categories` | Many-to-many com `articles.Category`, opcional. |
 | `is_active` | Padrão `True`. |
@@ -52,6 +54,7 @@ Outros modelos:
 ### API admin (staff)
 
 - `GET /api/personas` lista as personas, com `article_count` e as categorias `{id, name, slug}`.
+- O admin lê e grava `avatar_focus: {x, y, zoom}` (fora das faixas devolve 422, como os demais campos). O mesmo objeto sai em `PersonaOut`, no `author` público (`null` para usuário), em `/api/authors/{slug}` e em `WorkflowRunOut.persona`.
 - `POST /api/personas`, `GET /api/personas/{id}`, `PATCH /api/personas/{id}` e `DELETE /api/personas/{id}`.
   - O corpo aceita `category_ids: int[]`.
   - Slug duplicado devolve 409.
@@ -98,7 +101,11 @@ Backend com pytest, unit e http:
 - **Admin, nova seção "Personas"** no menu lateral, entre "Agentes de IA" e "Fluxos".
   - Lista em cards: avatar, nome, cargo, categorias, nº de artigos, ativa.
   - Formulário com:
-    - avatar (upload pela mídia, com recorte quadrado via CSS e prévia circular);
+    - avatar (upload pela mídia, prévia circular);
+    - "Ajustar enquadramento" (com foto): círculo de 180px onde se arrasta a foto (mouse/toque), slider
+      "Zoom" 1×–3×, setas (1%) e +/− no teclado e "Centralizar". Não recorta o arquivo: grava
+      `avatar_focus` e o `AuthorAvatar` aplica por CSS (`object-position`, `scale`) em todo lugar
+      (byline, página do autor, listas, prévia). Trocar a foto zera o enquadramento;
     - nome, slug, cargo e bio (contador de 800);
     - LinkedIn;
     - categorias (multi-seleção; vazio = "Todas as categorias");

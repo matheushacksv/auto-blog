@@ -45,6 +45,9 @@ def save_persona_service(user, persona_id=None, **data):
         categories = Category.objects.in_bulk(category_ids)
         if len(categories) != len(set(category_ids)):
             raise InvalidData("category does not exist", code="category_not_found", field="category_ids")
+    focus = data.pop("avatar_focus", None)
+    if focus is not None:
+        persona.avatar_x, persona.avatar_y, persona.avatar_zoom = focus["x"], focus["y"], focus["zoom"]
     for field, value in data.items():
         if field in {"avatar_url", "linkedin_url"}:
             value = str(value) if value else ""

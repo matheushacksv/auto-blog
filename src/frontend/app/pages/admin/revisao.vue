@@ -244,6 +244,7 @@ function openPreviewTab() {
     author_name: runPersona.value?.name || runAuthor.value || adminUser.value?.name,
     author_role: runPersona.value?.role,
     author_avatar_url: runPersona.value?.avatar_url,
+    author_avatar_focus: runPersona.value?.avatar_focus,
   })
   openBlogPreview(`run-${run.run_id}`, payload)
 }
@@ -502,7 +503,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
             <p v-if="runCategory || runPersona" class="cover-meta">
               <span v-if="runCategory">Categoria: {{ runCategory.name }}</span>
               <span v-if="runPersona" class="signed" data-testid="run-persona">
-                <AuthorAvatar :name="runPersona.name" :src="runPersona.avatar_url" :size="22" />
+                <AuthorAvatar :name="runPersona.name" :src="runPersona.avatar_url" :focus="runPersona.avatar_focus" :size="22" />
                 Assinado por: {{ runPersona.name }}
               </span>
             </p>

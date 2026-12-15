@@ -3,7 +3,7 @@ import type { Persona } from '~~/shared/types/personas'
 import type { CategoryWithCount } from '~~/shared/types/content'
 import { formatDateTime } from '~/utils/admin'
 import {
-  buildPersonaPayload, deletePersonaWarning, emptyPersonaForm, personaSlugFromName, personaToForm, PERSONA_BIO_MAX,
+  buildPersonaPayload, DEFAULT_AVATAR_FOCUS, deletePersonaWarning, emptyPersonaForm, personaSlugFromName, personaToForm, PERSONA_BIO_MAX,
   validatePersona, type PersonaFormState,
 } from '~/utils/personas'
 
@@ -19,13 +19,13 @@ const isNew = !props.item
 
 const saved = ref<Persona | undefined>(props.item)
 const baseline = ref<PersonaFormState>(props.item ? personaToForm(props.item) : emptyPersonaForm())
-const form = reactive<PersonaFormState>({ ...baseline.value, category_ids: [...baseline.value.category_ids] })
+const form = reactive<PersonaFormState>({ ...baseline.value, category_ids: [...baseline.value.category_ids], avatar_focus: { ...baseline.value.avatar_focus } })
 const slugTouched = ref(!isNew)
 const saving = ref(false)
 const deleting = ref(false)
 const askDelete = ref(false)
 
-const { errors, clear, apply: applyError } = useFormErrors(['name', 'slug', 'role', 'bio', 'avatar_url', 'linkedin_url', 'category_ids', 'is_active'])
+const { errors, clear, apply: applyError } = useFormErrors(['name', 'slug', 'role', 'bio', 'avatar_url', 'avatar_focus', 'linkedin_url', 'category_ids', 'is_active'])
 const dirty = computed(() => JSON.stringify(form) !== JSON.stringify(baseline.value))
 const { askLeave, stay, leave, allowLeave } = useUnsavedGuard(dirty)
 
@@ -42,6 +42,13 @@ function onSlug(v: string | number | null) {
   slugTouched.value = form.slug !== ''
   if (!slugTouched.value) form.slug = personaSlugFromName(form.name)
   clear('slug')
+}
+/** Foto nova (ou removida) volta ao enquadramento padrão. */
+function onAvatar(url: string) {
+  if (url === form.avatar_url) return
+  form.avatar_url = url
+  form.avatar_focus = { ...DEFAULT_AVATAR_FOCUS }
+  clear('avatar_url')
 }
 function toggleCategory(id: number, on: boolean) {
   form.category_ids = on ? [...form.category_ids, id] : form.category_ids.filter((x) => x !== id)
@@ -70,7 +77,7 @@ async function save() {
     }
     saved.value = out
     baseline.value = personaToForm(out)
-    Object.assign(form, baseline.value, { category_ids: [...baseline.value.category_ids] })
+    Object.assign(form, baseline.value, { category_ids: [...baseline.value.category_ids], avatar_focus: { ...baseline.value.avatar_focus } })
     toast.success(isNew ? 'Persona criada.' : 'Alterações salvas.')
     if (isNew) {
       allowLeave()
@@ -127,8 +134,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <div class="main-col">
         <AdminCard title="Perfil">
           <div class="stack">
-            <AdminField label="Foto" :error="errors.avatar_url" hint="Aparece em círculo, recortada em quadrado.">
-              <AdminImageUpload v-model="form.avatar_url" shape="avatar" :name="form.name" @update:model-value="clear('avatar_url')" />
+            <AdminField label="Foto" :error="errors.avatar_url" hint="Aparece em círculo. Depois do envio, ajuste o enquadramento.">
+              <AdminImageUpload :model-value="form.avatar_url" shape="avatar" :name="form.name" :focus="form.avatar_focus" @update:model-value="onAvatar" />
+            </AdminField>
+            <AdminField v-if="form.avatar_url" label="Ajustar enquadramento" :error="errors.avatar_focus">
+              <AdminAvatarFraming v-model="form.avatar_focus" :src="form.avatar_url" />
             </AdminField>
             <div class="two">
               <AdminField label="Nome" required :error="errors.name">

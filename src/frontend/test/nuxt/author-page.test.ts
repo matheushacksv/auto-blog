@@ -15,6 +15,7 @@ const ana: PublicAuthor = {
   role: 'Consultora de vendas',
   bio: 'Trabalha com processo comercial há dez anos.',
   avatar_url: 'https://cdn.test/ana.webp',
+  avatar_focus: { x: 10, y: 60, zoom: 1.5 },
   linkedin_url: 'https://www.linkedin.com/in/ana',
 }
 let author: PublicAuthor | null = ana
@@ -32,7 +33,7 @@ registerEndpoint('/api/articles', (event) => {
   return { items: articles, count }
 })
 
-const personaAuthor = { id: 7, name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora de vendas', avatar_url: 'https://cdn.test/ana.webp', bio: '', kind: 'persona' as const }
+const personaAuthor = { id: 7, name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora de vendas', avatar_url: 'https://cdn.test/ana.webp', avatar_focus: { x: 30, y: 20, zoom: 2 }, bio: '', kind: 'persona' as const }
 const detail = (over: Partial<ArticleDetail> = {}): ArticleDetail => ({
   ...articleFactory({ slug: 'follow-up', title: 'Follow-up', category: categoryFactory({ name: 'Vendas', slug: 'vendas' }) }),
   content: 'Texto.',
@@ -60,9 +61,13 @@ describe('byline do artigo', () => {
 
   it('persona: foto circular, nome com link para a página do autor e cargo', async () => {
     const w = await mountView(detail({ author: personaAuthor }))
-    const img = w.find('.byline img.author-avatar')
+    const img = w.find('.byline .author-avatar img')
     expect(img.attributes('src')).toBe('https://cdn.test/ana.webp')
     expect(img.attributes('alt')).toBe('')
+    const style = img.attributes('style')!
+    expect(style).toContain('object-position: 30% 20%')
+    expect(style).toContain('scale(2)')
+    expect(style).toContain('transform-origin: 30% 20%')
     const link = w.find('.author-name a')
     expect(link.text()).toBe('Ana Paula')
     expect(link.attributes('href')).toBe('/autores/ana-paula')
@@ -81,8 +86,8 @@ describe('byline do artigo', () => {
 
   it('foto que falha ao carregar volta para as iniciais', async () => {
     const w = await mountView(detail({ author: personaAuthor }))
-    await w.find('img.author-avatar').trigger('error')
-    expect(w.find('img.author-avatar').exists()).toBe(false)
+    await w.find('.author-avatar img').trigger('error')
+    expect(w.find('.author-avatar img').exists()).toBe(false)
     expect(w.find('.author-avatar').text()).toBe('AP')
   })
 })
@@ -111,7 +116,10 @@ describe('/autores/[slug]', () => {
     expect(w.find('h1').text()).toBe('Ana Paula')
     expect(w.find('.role').text()).toBe('Consultora de vendas')
     expect(w.find('.bio').text()).toContain('dez anos')
-    expect(w.find('img.author-avatar').attributes('src')).toBe('https://cdn.test/ana.webp')
+    const img = w.find('.author-avatar img')
+    expect(img.attributes('src')).toBe('https://cdn.test/ana.webp')
+    expect(img.attributes('style')).toContain('object-position: 10% 60%')
+    expect(img.attributes('style')).toContain('scale(1.5)')
     const li = w.find('a.linkedin')
     expect(li.attributes('href')).toBe('https://www.linkedin.com/in/ana')
     expect(li.attributes('rel')).toContain('noopener')

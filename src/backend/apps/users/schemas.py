@@ -3,6 +3,7 @@ from typing import Literal, Self
 from ninja import ModelSchema, Schema
 from pydantic import EmailStr, Field, model_validator
 
+from apps.personas.schemas import AvatarFocus
 from apps.users.models import User
 
 
@@ -16,6 +17,7 @@ class AuthorOut(ModelSchema):
     slug: str | None = None
     role: str = ""
     avatar_url: str | None = None
+    avatar_focus: AvatarFocus | None = None
     bio: str = ""
     kind: Literal["persona", "user"] = "user"
 

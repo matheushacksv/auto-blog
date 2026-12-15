@@ -33,6 +33,23 @@ def test_persona_crud(staff_api, category_factory, article_factory, workflow_fac
     assert article.persona_id is None and workflow.persona_id is None
 
 
+def test_avatar_focus_defaults_round_trip_and_validation(staff_api):
+    persona = staff_api.post("/personas", {"name": "Ana"}).json()
+    assert persona["avatar_focus"] == {"x": 50, "y": 50, "zoom": 1}
+    path = f"/personas/{persona['id']}"
+    focus = {"x": 12.5, "y": 80, "zoom": 2.5}
+    assert staff_api.patch(path, {"avatar_focus": focus}).json()["avatar_focus"] == focus
+    assert staff_api.get(path).json()["avatar_focus"] == focus
+    assert staff_api.patch(path, {"name": "Bia"}).json()["avatar_focus"] == focus
+    saved = Persona.objects.get(pk=persona["id"])
+    assert (saved.avatar_x, saved.avatar_y, saved.avatar_zoom) == (12.5, 80, 2.5)
+    created = staff_api.post("/personas", {"name": "Caio", "avatar_focus": focus}).json()
+    assert created["avatar_focus"] == focus
+    for bad in [{"x": -1}, {"x": 101}, {"y": 100.1}, {"zoom": 0.9}, {"zoom": 3.1}, None]:
+        assert staff_api.patch(path, {"avatar_focus": bad}).status_code == 422
+    assert staff_api.get(path).json()["avatar_focus"] == focus
+
+
 def test_persona_permissions(api, reader_api):
     for client, status in [(api, 401), (reader_api, 403)]:
         assert client.get("/personas").status_code == status
@@ -58,7 +75,8 @@ def test_final_category_and_version_restore(staff_api, category_factory):
     data = {"title": "Texto", "content": "Teste", "persona_id": persona.pk}
     assert staff_api.post("/articles", data).status_code == 400
     saved = staff_api.post("/articles", {**data, "category_id": category.pk}).json()
-    assert saved["persona"] == {"id": persona.pk, "name": "Ana", "slug": "ana", "avatar_url": None}
+    assert saved["persona"] == {"id": persona.pk, "name": "Ana", "slug": "ana", "avatar_url": None,
+                               "avatar_focus": {"x": 50, "y": 50, "zoom": 1}}
     path = "/articles/texto"
     assert staff_api.patch(path, {"category_id": category_factory().pk}).status_code == 400
     assert staff_api.patch(path, {"category_id": None}).status_code == 400
@@ -72,7 +90,8 @@ def test_final_category_and_version_restore(staff_api, category_factory):
 
 
 def test_public_authors(api, staff_api, article_factory, staff):
-    ana = Persona.objects.create(name="Ana", role="Editora", bio="Bio", avatar_url="https://example.org/a.png")
+    ana = Persona.objects.create(name="Ana", role="Editora", bio="Bio", avatar_url="https://example.org/a.png",
+                                 avatar_x=20.5, avatar_y=30, avatar_zoom=2)
     article = article_factory(persona=ana)
     article_factory(persona=ana, published=False)
     article_factory(persona=ana, published_at=timezone.now() + timedelta(days=1))
@@ -81,6 +100,7 @@ def test_public_authors(api, staff_api, article_factory, staff):
     unsigned = article_factory()
     author = {
         "id": ana.pk, "name": "Ana", "slug": "ana", "role": "Editora", "bio": "Bio", "avatar_url": ana.avatar_url,
+        "avatar_focus": {"x": 20.5, "y": 30, "zoom": 2},
     }
     assert api.get("/authors/ana").json() == {**author, "linkedin_url": None}
     authors = api.get("/authors").json()
@@ -90,7 +110,8 @@ def test_public_authors(api, staff_api, article_factory, staff):
         assert page["count"] == 1
         assert page["items"][0]["author"] == {**author, "kind": "persona"}
     assert api.get(f"/articles/{article.slug}").json()["author"] == {**author, "kind": "persona"}
-    user = {"id": staff.pk, "name": staff.name, "kind": "user", "slug": None, "role": "", "bio": "", "avatar_url": None}
+    user = {"id": staff.pk, "name": staff.name, "kind": "user", "slug": None, "role": "", "bio": "", "avatar_url": None,
+            "avatar_focus": None}
     assert api.get(f"/articles/{unsigned.slug}").json()["author"] == user
     ana.is_active = False
     ana.save()

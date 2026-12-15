@@ -1,5 +1,12 @@
 // Personas: autores que assinam os artigos. Contrato: docs/personas.md (seção Backend).
 
+/** Enquadramento da foto no círculo: x/y 0–100 (% do object-position), zoom 1–3. */
+export interface AvatarFocus {
+  x: number
+  y: number
+  zoom: number
+}
+
 export interface PersonaCategoryRef {
   id: number
   name: string
@@ -14,6 +21,7 @@ export interface Persona {
   role: string
   bio: string
   avatar_url: string | null
+  avatar_focus: AvatarFocus
   linkedin_url: string | null
   categories: PersonaCategoryRef[]
   is_active: boolean
@@ -29,6 +37,7 @@ export interface PersonaInput {
   role?: string
   bio?: string
   avatar_url?: string | null
+  avatar_focus?: AvatarFocus
   linkedin_url?: string | null
   category_ids?: number[]
   is_active?: boolean
@@ -40,6 +49,7 @@ export interface PersonaSummary {
   name: string
   slug: string
   avatar_url: string | null
+  avatar_focus?: AvatarFocus | null
 }
 
 /** Resumo na execução do fluxo (`WorkflowRunOut.persona`). */
@@ -57,6 +67,7 @@ export interface PublicAuthor {
   role: string
   bio: string
   avatar_url: string | null
+  avatar_focus?: AvatarFocus | null
   linkedin_url: string | null
 }
 

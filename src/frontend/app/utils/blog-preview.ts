@@ -1,4 +1,5 @@
 import type { ArticleDetail } from '~~/shared/types/api'
+import type { AvatarFocus } from '~~/shared/types/personas'
 import { readingMinutes } from '~/utils/admin-content'
 
 /** Prévia "como fica no blog": passa da tela de revisão para outra aba pelo localStorage. */
@@ -19,14 +20,16 @@ export interface BlogPreviewPayload {
   /** Persona que vai assinar (a prévia só mostra; não linka a página do autor). */
   author_role?: string
   author_avatar_url?: string | null
+  author_avatar_focus?: AvatarFocus | null
   /** ISO do momento em que a prévia foi gerada. */
   created_at: string
 }
 
-export type BlogPreviewInput = Omit<BlogPreviewPayload, 'created_at' | 'author_name' | 'author_role' | 'author_avatar_url'> & {
+export type BlogPreviewInput = Omit<BlogPreviewPayload, 'created_at' | 'author_name' | 'author_role' | 'author_avatar_url' | 'author_avatar_focus'> & {
   author_name?: string | null
   author_role?: string | null
   author_avatar_url?: string | null
+  author_avatar_focus?: AvatarFocus | null
 }
 
 interface Stored { saved_at: number; payload: BlogPreviewPayload }
@@ -46,6 +49,7 @@ export function buildPreviewPayload(input: BlogPreviewInput, now = Date.now()): 
     author_name: input.author_name?.trim() || 'Grupo Enriquecedor',
     author_role: input.author_role?.trim() || '',
     author_avatar_url: input.author_avatar_url || null,
+    author_avatar_focus: input.author_avatar_focus ?? null,
     created_at: new Date(now).toISOString(),
   }
 }
@@ -106,7 +110,7 @@ export function previewArticle(p: BlogPreviewPayload): ArticleDetail {
     published_at: p.created_at,
     created_at: p.created_at,
     updated_at: p.created_at,
-    author: { id: 0, name: p.author_name, role: p.author_role ?? '', avatar_url: p.author_avatar_url ?? null },
+    author: { id: 0, name: p.author_name, role: p.author_role ?? '', avatar_url: p.author_avatar_url ?? null, avatar_focus: p.author_avatar_focus ?? null },
     category: p.category ? { id: 0, name: p.category.name, slug: p.category.slug, description: '' } : null,
     tags: p.tags.map((name, i) => ({ id: i, name, slug: slugify(name) })),
     sources: p.sources,

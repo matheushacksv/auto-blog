@@ -154,7 +154,7 @@ describe('formulário da persona', () => {
     await button(w, 'Criar persona').trigger('click')
     await vi.waitFor(() => expect(posts).toHaveLength(1))
     expect(posts[0]).toEqual({
-      name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora', bio: 'Tem experiência.', avatar_url: null, linkedin_url: null, category_ids: [1], is_active: true,
+      name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora', bio: 'Tem experiência.', avatar_url: null, avatar_focus: { x: 50, y: 50, zoom: 1 }, linkedin_url: null, category_ids: [1], is_active: true,
     })
     await vi.waitFor(() => expect(path()).toBe('/admin/personas/50'))
   })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AvatarFocus } from '~~/shared/types/personas'
 import type { Media } from '~~/shared/types/content'
 import { AdminApiError } from '~/composables/useAdminApi'
 import { checkImageFile, MEDIA_ACCEPT } from '~/utils/media'
@@ -9,7 +10,7 @@ import { checkImageFile, MEDIA_ACCEPT } from '~/utils/media'
  * pequeno. Dentro de `AdminField` o rótulo aponta para o botão de envio.
  */
 const props = withDefaults(
-  defineProps<{ modelValue: string; shape?: 'cover' | 'avatar'; slug?: string; name?: string; id?: string; invalid?: boolean }>(),
+  defineProps<{ modelValue: string; shape?: 'cover' | 'avatar'; slug?: string; name?: string; focus?: AvatarFocus | null; id?: string; invalid?: boolean }>(),
   { shape: 'cover', slug: 'sem-titulo', name: '' },
 )
 const emit = defineEmits<{ 'update:modelValue': [url: string] }>()
@@ -20,8 +21,6 @@ const file = ref<HTMLInputElement>()
 const progress = ref<number | null>(null)
 const error = ref('')
 const dragging = ref(false)
-const failed = ref(false)
-watch(() => props.modelValue, () => (failed.value = false))
 
 async function send(f: File | undefined) {
   if (!f) return
@@ -52,8 +51,7 @@ function onDrop(e: DragEvent) {
         <ArticleCover :slug="slug || 'sem-titulo'" :src="modelValue || null" />
       </template>
       <template v-else>
-        <img v-if="modelValue && !failed" :src="modelValue" alt="" class="avatar" @error="failed = true">
-        <span v-else class="avatar initials" aria-hidden="true">{{ initials(name) }}</span>
+        <AuthorAvatar :name="name" :src="modelValue || null" :focus="focus" :size="72" class="avatar" />
       </template>
     </div>
 
@@ -96,8 +94,6 @@ function onDrop(e: DragEvent) {
 <style scoped>
 .up { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
 .up.avatar { grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
-.preview .avatar { display: block; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
-.preview .initials { display: grid; place-items: center; background: var(--mint); color: var(--forest); font-size: 22px; font-weight: 700; }
 .controls { display: grid; gap: 10px; min-width: 0; }
 .drop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1.5px dashed #c9d0ca; border-radius: var(--a-radius); }
 .drop.over { border-color: var(--green); background: #f0faf4; }

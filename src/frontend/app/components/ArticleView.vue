@@ -35,7 +35,7 @@ const authorHref = computed(() => authorLink(props.article.author))
           <p v-if="lead" class="lead">{{ lead }}</p>
           <div class="byline">
             <div class="author">
-              <AuthorAvatar :name="article.author.name" :src="article.author.avatar_url" :size="46" />
+              <AuthorAvatar :name="article.author.name" :src="article.author.avatar_url" :focus="article.author.avatar_focus" :size="46" />
               <div>
                 <p class="author-name">
                   Por

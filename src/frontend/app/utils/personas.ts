@@ -1,10 +1,11 @@
 // Utilitários puros das personas (sem auto-imports: testáveis em Node).
 import type { Author } from '~~/shared/types/api'
-import type { Persona, PersonaMode, PublicAuthor } from '~~/shared/types/personas'
+import type { AvatarFocus, Persona, PersonaMode, PublicAuthor } from '~~/shared/types/personas'
 import { authorPath } from '../../shared/utils/url'
 import { changedKeys, slugFromTitle } from './admin-content'
 
 export const PERSONA_BIO_MAX = 800
+export const DEFAULT_AVATAR_FOCUS: AvatarFocus = { x: 50, y: 50, zoom: 1 }
 
 // ---------- Compatibilidade ----------
 
@@ -38,6 +39,7 @@ export interface PersonaFormState {
   role: string
   bio: string
   avatar_url: string
+  avatar_focus: AvatarFocus
   linkedin_url: string
   category_ids: number[]
   is_active: boolean
@@ -49,6 +51,7 @@ export const emptyPersonaForm = (): PersonaFormState => ({
   role: '',
   bio: '',
   avatar_url: '',
+  avatar_focus: { ...DEFAULT_AVATAR_FOCUS },
   linkedin_url: '',
   category_ids: [],
   is_active: true,
@@ -60,6 +63,7 @@ export const personaToForm = (p: Persona): PersonaFormState => ({
   role: p.role ?? '',
   bio: p.bio ?? '',
   avatar_url: p.avatar_url ?? '',
+  avatar_focus: { ...DEFAULT_AVATAR_FOCUS, ...p.avatar_focus },
   linkedin_url: p.linkedin_url ?? '',
   category_ids: p.categories.map((c) => c.id),
   is_active: p.is_active,
@@ -147,4 +151,38 @@ export function profilePageLd(author: PublicAuthor, absolute: (path: string) => 
       ...(author.linkedin_url ? { sameAs: [author.linkedin_url] } : {}),
     },
   }
+}
+
+// ---------- Enquadramento da foto ----------
+
+export const AVATAR_ZOOM_MIN = 1
+export const AVATAR_ZOOM_MAX = 3
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
+
+/** Normaliza o enquadramento: ausente/inválido vira o padrão; x/y ficam em 0–100 e o zoom em 1–3. */
+export function normalizeFocus(f?: Partial<AvatarFocus> | null): AvatarFocus {
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+  return {
+    x: clamp(num(f?.x, 50), 0, 100),
+    y: clamp(num(f?.y, 50), 0, 100),
+    zoom: clamp(num(f?.zoom, 1), AVATAR_ZOOM_MIN, AVATAR_ZOOM_MAX),
+  }
+}
+
+/** Estilo da `<img>` dentro do círculo (o pai tem overflow hidden). */
+export function avatarImageStyle(f?: Partial<AvatarFocus> | null) {
+  const { x, y, zoom } = normalizeFocus(f)
+  return { objectPosition: `${x}% ${y}%`, transform: `scale(${zoom})`, transformOrigin: `${x}% ${y}%` }
+}
+
+/**
+ * Arrasto: o ponteiro move a foto junto, então x/y (posição do enquadramento) andam no sentido
+ * contrário. `dx`/`dy` em px; `rangeX`/`rangeY` é quanto a foto sobra do círculo em cada eixo
+ * (0–100% de object-position cobre esse trecho). Sem sobra conhecida, usa o diâmetro do círculo.
+ */
+export function dragFocus(start: AvatarFocus, dx: number, dy: number, rangeX: number, rangeY = rangeX): AvatarFocus {
+  const kx = rangeX > 0 ? 100 / rangeX : 0
+  const ky = rangeY > 0 ? 100 / rangeY : 0
+  return normalizeFocus({ ...start, x: start.x - dx * kx, y: start.y - dy * ky })
 }

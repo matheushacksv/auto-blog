@@ -22,6 +22,10 @@ export default defineNuxtConfig({
     },
   },
 
+  // Pré-comprime os assets estáticos (gzip e brotli): o servidor Node do Nitro entrega a versão
+  // comprimida quando o navegador aceita. Sem isso o mermaid (≈3 MB de JS) ia cru e demorava a desenhar.
+  nitro: { compressPublicAssets: { gzip: true, brotli: true } },
+
   // Self-hospeda as fontes no build (com preload e fallback ajustado).
   // Português cabe inteiro em `latin`.
   fonts: {

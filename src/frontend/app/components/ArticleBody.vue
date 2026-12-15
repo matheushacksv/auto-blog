@@ -268,6 +268,32 @@ onBeforeUnmount(() => { run++ })
   text-align: left;
   font-size: 14px;
 }
+/* Enquanto o mermaid carrega, o código fica fora da tela (continua no HTML para busca e leitores) e a
+   figura mostra um aviso no lugar. Se o desenho falhar, a figura some e o parágrafo de resumo cobre. */
+.prose :deep(figure.diagram:not([data-rendered]) pre.mermaid-src) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.prose :deep(figure.diagram:not([data-rendered])) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+}
+.prose :deep(figure.diagram:not([data-rendered])::before) {
+  content: 'Carregando diagrama…';
+  color: var(--muted);
+  font-size: 14px;
+  animation: diagram-pulse 1.4s ease-in-out infinite;
+}
+@keyframes diagram-pulse { 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .prose :deep(figure.diagram:not([data-rendered])::before) { animation: none; }
+}
 
 /* Blocos de destaque: cor + título textual (a cor nunca é o único sinal). */
 .prose :deep(.callout) {

@@ -189,6 +189,7 @@ export interface WorkflowArticleOutput {
   content?: string
   meta_description?: string
   tags?: string[]
+  sources?: string[]
 }
 
 /** Clichê de IA detectado na revisão, com a contagem de ocorrências. */
@@ -252,6 +253,7 @@ export interface WorkflowStepOutput {
   notes?: string
   article?: WorkflowArticleOutput
   cover_image_url?: string
+  sources?: string[]
   media_id?: number
   prompt?: string
   score?: number

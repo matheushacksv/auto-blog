@@ -15,10 +15,10 @@ import { checkImageFile, MEDIA_ACCEPT } from '~/utils/media'
  * O botão de imagem envia o arquivo para /media e insere `![alt](url)` no cursor.
  */
 const props = withDefaults(
-  defineProps<{ modelValue: string; rows?: number; id?: string; invalid?: boolean; preview?: boolean; tall?: boolean }>(),
+  defineProps<{ modelValue: string; rows?: number; id?: string; invalid?: boolean; preview?: boolean; tall?: boolean; blogPreview?: boolean }>(),
   { rows: 22, preview: true },
 )
-const emit = defineEmits<{ 'update:modelValue': [value: string]; 'tab-change': [tab: 'write' | 'preview'] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; 'tab-change': [tab: 'write' | 'preview']; 'open-blog-preview': [] }>()
 
 const api = useAdminApi()
 const toast = useToast()
@@ -123,6 +123,9 @@ function onTabKey(e: KeyboardEvent) {
         <button :id="`${tabId}-w`" type="button" role="tab" :aria-selected="tab === 'write'" :aria-controls="`${tabId}-wp`" :tabindex="tab === 'write' ? 0 : -1" @click="show('write')">Escrever</button>
         <button :id="`${tabId}-p`" type="button" role="tab" :aria-selected="tab === 'preview'" :aria-controls="`${tabId}-pp`" :tabindex="tab === 'preview' ? 0 : -1" @click="show('preview')">Pré-visualizar</button>
       </div>
+      <button v-if="blogPreview" type="button" class="blog-btn" @click="emit('open-blog-preview')">
+        Ver no blog <AppIcon name="external-link" :size="14" />
+      </button>
       <div v-show="tab === 'write'" class="tools" role="toolbar" aria-label="Formatação">
         <button v-for="t in tools" :key="t.key" type="button" class="tool" :aria-label="t.label" :title="t.label" @click="t.run">
           <AppIcon v-if="t.icon" :name="t.icon" :size="16" />
@@ -165,6 +168,9 @@ function onTabKey(e: KeyboardEvent) {
 .tabs button { padding: 6px 14px; border: 0; border-radius: 8px; background: transparent; font-size: 13.5px; font-weight: 600; color: var(--muted); }
 .tabs button[aria-selected='true'] { background: var(--white); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 .tabs button:focus-visible, .tool:focus-visible { outline: 3px solid var(--green); outline-offset: 1px; }
+.blog-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border: 1px solid #c9d0ca; border-radius: 8px; background: var(--white); color: var(--ink); font-size: 13.5px; font-weight: 600; }
+.blog-btn:hover { background: #f0f2ef; }
+.blog-btn:focus-visible { outline: 3px solid var(--green); outline-offset: 1px; }
 .tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .tool { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 8px; border: 1px solid #c9d0ca; border-radius: 8px; background: var(--white); color: var(--ink); font-size: 12.5px; font-weight: 700; }
 .tool:hover:not(:disabled) { background: #f0f2ef; }

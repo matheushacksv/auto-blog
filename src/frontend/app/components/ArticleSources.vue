@@ -36,6 +36,7 @@ ol {
   padding-left: 1.2em;
   font-size: 14px;
 }
+li { min-width: 0; }
 li::marker { color: var(--muted); }
 a {
   display: inline-flex;
@@ -47,6 +48,7 @@ a {
 a:hover .host { text-decoration: underline; }
 .host { font-weight: 600; flex-shrink: 0; }
 .url {
+  min-width: 0;
   overflow: hidden;
   color: var(--muted);
   text-overflow: ellipsis;

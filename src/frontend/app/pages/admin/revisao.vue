@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { ReviewArticle, ReviewPendingRefresh, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
 import type {
-  ApprovalAction, ApprovalArticleInput, ApprovalInput, WorkflowArticleOutput, WorkflowRunDetail,
+  ApprovalAction, ApprovalArticleInput, ApprovalInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
 import { findPhrase } from '~/utils/analysis'
 import { refreshReasonLabel } from '~/utils/search-console'
+import { buildPreviewPayload, openBlogPreview } from '~/utils/blog-preview'
 import { formatDeadline, formatWaitingSince, originLabel } from '~/utils/review-queue'
 
 definePageMeta({ layout: 'admin' })
@@ -74,27 +75,82 @@ function articleFromRunDetail(detail: WorkflowRunDetail): WorkflowArticleOutput 
   return null
 }
 
+/** Última capa gerada pelo fluxo (etapa de imagem) e fontes consultadas, vistas no detalhe da execução. */
+function coverFromRunDetail(detail: WorkflowRunDetail): string | null {
+  for (const stepRun of [...(detail.steps ?? [])].reverse()) {
+    if (stepRun.output?.cover_image_url) return stepRun.output.cover_image_url
+  }
+  return null
+}
+function sourcesFromRunDetail(detail: WorkflowRunDetail): string[] {
+  for (const stepRun of [...(detail.steps ?? [])].reverse()) {
+    const sources = stepRun.output?.sources ?? stepRun.output?.article?.sources
+    if (sources?.length) return sources
+  }
+  return []
+}
+
+const coverUrl = ref<string | null>(null)
+const coverFailed = ref(false)
+const runSources = ref<string[]>([])
+const runCategory = ref<{ name: string; slug: string } | null>(null)
+const runAuthor = ref('')
+watch(coverUrl, () => (coverFailed.value = false))
+
 async function openReview(run: ReviewWaitingRun) {
   reviewingId.value = run.run_id
+  coverUrl.value = null
+  runSources.value = []
+  runCategory.value = null
+  runAuthor.value = ''
   clear()
   comment.value = ''
   commentError.value = ''
   fillForm(run)
   nextTick(() => reviewPanel.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }))
-  if (run.article.content === undefined) {
-    loadingArticle.value = true
-    try {
-      const detail = await api.get<WorkflowRunDetail>(`/workflow-runs/${run.run_id}`)
-      if (reviewingId.value === run.run_id) {
+  const needsArticle = run.article.content === undefined
+  if (needsArticle) loadingArticle.value = true
+  try {
+    const detail = await api.get<WorkflowRunDetail>(`/workflow-runs/${run.run_id}`)
+    if (reviewingId.value === run.run_id) {
+      if (needsArticle) {
         const full = articleFromRunDetail(detail)
         if (full) fillForm(run, full)
       }
-    } catch {
-      // Sem o detalhe da execução, o painel continua com título e resumo da fila.
-    } finally {
-      if (reviewingId.value === run.run_id) loadingArticle.value = false
+      coverUrl.value = coverFromRunDetail(detail)
+      runSources.value = sourcesFromRunDetail(detail)
+      runAuthor.value = detail.created_by?.name ?? ''
     }
+  } catch {
+    // Sem o detalhe da execução, o painel continua com título e resumo da fila.
+  } finally {
+    if (needsArticle && reviewingId.value === run.run_id) loadingArticle.value = false
   }
+  // Categoria do fluxo (a que o artigo recebe ao ser salvo). Só enfeita o painel e a prévia.
+  try {
+    const wf = await api.get<Workflow>(`/workflows/${run.workflow.id}`)
+    if (reviewingId.value === run.run_id && wf.category) runCategory.value = { name: wf.category.name, slug: wf.category.slug }
+    if (reviewingId.value === run.run_id && !runAuthor.value) runAuthor.value = wf.created_by?.name ?? ''
+  } catch {
+    // Sem categoria: a prévia mostra o artigo sem ela.
+  }
+}
+
+const adminUser = useState<{ name: string | null } | null>('adminUser', () => null)
+
+/** Abre o artigo como ficará no blog em outra aba. A mesma chave por execução atualiza a aba aberta. */
+function openPreviewTab() {
+  const run = reviewingRun.value
+  if (!run) return
+  const payload = buildPreviewPayload({
+    ...articlePayload(),
+    cover_image_url: coverUrl.value,
+    category: runCategory.value,
+    sources: runSources.value,
+    // Quem publica é run.created_by -> criador do fluxo -> primeiro staff; sem isso, o admin logado.
+    author_name: runAuthor.value || adminUser.value?.name,
+  })
+  openBlogPreview(`run-${run.run_id}`, payload)
 }
 
 const reviewEditor = ref<{ select: (start: number, end: number) => void }>()
@@ -322,6 +378,18 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
               <button type="button" class="btn btn-ghost btn-sm" @click="closeReview">Fechar</button>
             </template>
             <p class="panel-meta">{{ reviewingRun.workflow.name }} · {{ reviewingRun.step.name }}</p>
+            <div class="cover-box" data-testid="review-cover">
+              <img
+                v-if="coverUrl && !coverFailed"
+                :src="coverUrl"
+                alt="Capa gerada para o artigo"
+                loading="lazy"
+                decoding="async"
+                @error="coverFailed = true"
+              >
+              <p v-else class="cover-none">Sem capa gerada</p>
+            </div>
+            <p v-if="runCategory" class="cover-meta">Categoria: {{ runCategory.name }}</p>
             <p v-if="loadingArticle" class="muted" role="status">Carregando artigo…</p>
             <div class="review-grid" :class="{ previewing }">
             <form class="panel-form" novalidate @submit.prevent>
@@ -335,7 +403,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
                 <AdminTextarea v-model="form.meta_description" :rows="2" :maxlength="160" @update:model-value="clear('meta_description')" />
               </AdminField>
               <AdminField label="Conteúdo" required :error="errors.content">
-                <AdminMarkdownEditor ref="reviewEditor" v-model="form.content" @update:model-value="clear('content')" @tab-change="previewing = $event === 'preview'" />
+                <AdminMarkdownEditor ref="reviewEditor" v-model="form.content" blog-preview @open-blog-preview="openPreviewTab" @update:model-value="clear('content')" @tab-change="previewing = $event === 'preview'" />
               </AdminField>
               <AdminField label="Tags" :error="errors.tags" hint="Até 10. Enter ou vírgula adiciona.">
                 <AdminTagsInput v-model="form.tags" :max="10" placeholder="Digite uma tag" />
@@ -531,6 +599,10 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .empty-queue { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
 .review-panel { min-width: 0; scroll-margin-top: 14px; }
 .panel-meta { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.cover-box { display: grid; place-items: center; max-width: 640px; margin: 0 0 8px; overflow: hidden; border-radius: var(--a-radius); background: #e9ece8; aspect-ratio: 16 / 9; max-height: 360px; }
+.cover-box img { width: 100%; height: 100%; object-fit: cover; }
+.cover-none { margin: 0; font-size: 13px; color: var(--muted); }
+.cover-meta { margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .review-grid { display: grid; gap: 16px; min-width: 0; }
 .analysis-wrap { min-width: 0; }
 @media (min-width: 1200px) {

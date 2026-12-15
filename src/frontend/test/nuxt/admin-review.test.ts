@@ -75,6 +75,7 @@ function fullRunDetail(): WorkflowRunDetail {
           },
         },
       }),
+      stepRunFx({ id: 105, step_key: 'imagem', step_name: 'Capa', kind: 'image', output: { cover_image_url: 'https://cdn.test/capa-run.webp', sources: ['https://fonte.test/a'] } }),
       stepRunFx({ id: 106, step_key: 'aprovacao', step_name: 'Aprovação manual', kind: 'approval', status: 'waiting', output: {} }),
     ],
   })
@@ -182,6 +183,27 @@ async function mountReview(route = '/admin/revisao') {
   mounted.push(w)
   return w
 }
+
+describe('capa e prévia no painel', () => {
+  it('mostra a capa do detalhe da execução e abre a prévia em outra aba', async () => {
+    localStorage.clear()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(w.find('[data-testid="review-cover"] img').attributes('src')).toBe('https://cdn.test/capa-run.webp'))
+    await w.findAll('button').find((b) => b.text().includes('Ver no blog'))!.trigger('click')
+    expect(open).toHaveBeenCalledWith('/admin/previa?k=run-5', '_blank')
+    const stored = JSON.parse(localStorage.getItem('ge-blog-preview:run-5')!)
+    expect(stored.payload).toMatchObject({ title: 'Artigo da IA', cover_image_url: 'https://cdn.test/capa-run.webp', sources: ['https://fonte.test/a'], author_name: 'Ana Souza' })
+  })
+
+  it('mostra o placeholder sem capa', async () => {
+    runDetail.steps = runDetail.steps.filter((s) => s.kind !== 'image')
+    const w = await mountReview()
+    await openPanel(w)
+    expect(w.find('[data-testid="review-cover"]').text()).toBe('Sem capa gerada')
+  })
+})
 
 async function openPanel(w: Awaited<ReturnType<typeof mountReview>>) {
   await vi.waitFor(() => expect(w.find('[data-run="5"]').exists()).toBe(true))

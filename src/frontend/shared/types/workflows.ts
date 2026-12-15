@@ -251,6 +251,8 @@ export interface ApprovalInput {
   action: ApprovalAction
   comment?: string
   article?: ApprovalArticleInput
+  /** Só quando o revisor troca a assinatura; `null` = usuário (sem persona). */
+  persona_id?: number | null
 }
 
 export interface WorkflowLastReview {

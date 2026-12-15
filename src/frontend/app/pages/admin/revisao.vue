@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { ReviewArticle, ReviewPendingRefresh, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
-import type { RunPersona } from '~~/shared/types/personas'
+import type { Persona, RunPersona } from '~~/shared/types/personas'
 import type {
   ApprovalAction, ApprovalArticleInput, ApprovalInput, CoverJob, CoverRegenerateInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
+import { compatiblePersonas } from '~/utils/personas'
 import { findPhrase } from '~/utils/analysis'
 import { refreshReasonLabel } from '~/utils/search-console'
 import { buildPreviewPayload, openBlogPreview } from '~/utils/blog-preview'
@@ -100,6 +101,33 @@ const runCategory = ref<{ name: string; slug: string } | null>(null)
 const runAuthor = ref('')
 // Persona escolhida no início da execução: assina o artigo quando publicado.
 const runPersona = ref<RunPersona | null>(null)
+const runCategoryId = ref<number | null>(null)
+const allPersonas = ref<Persona[]>([])
+// Escolha do revisor ("Assinado por"); só vai na decisão se for diferente da persona da execução.
+const selectedPersonaId = ref<number | null>(null)
+
+const personaOptions = computed(() => {
+  const opts = compatiblePersonas(allPersonas.value, runCategoryId.value).map((p) => ({ value: p.id, label: p.name }))
+  const current = runPersona.value
+  if (current && !opts.some((o) => o.value === current.id)) {
+    const full = allPersonas.value.find((p) => p.id === current.id)
+    opts.push({ value: current.id, label: `${current.name} (${!full || !full.is_active ? 'inativa' : 'incompatível'})` })
+  }
+  return opts
+})
+const personaChanged = computed(() => selectedPersonaId.value !== (runPersona.value?.id ?? null))
+/** A persona da execução saiu da lista (inativa ou incompatível): publicar com ela seria recusado. */
+const personaBlocked = computed(() => {
+  const id = selectedPersonaId.value
+  return id != null && !compatiblePersonas(allPersonas.value, runCategoryId.value).some((p) => p.id === id)
+})
+const selectedPersona = computed<RunPersona | null>(() => {
+  const id = selectedPersonaId.value
+  if (id == null) return null
+  if (runPersona.value?.id === id) return runPersona.value
+  const p = allPersonas.value.find((x) => x.id === id)
+  return p ? { id: p.id, name: p.name, slug: p.slug, role: p.role, avatar_url: p.avatar_url, avatar_focus: p.avatar_focus } : null
+})
 watch(coverUrl, () => (coverFailed.value = false))
 
 // ---------- Regerar a capa ----------
@@ -192,6 +220,8 @@ async function openReview(run: ReviewWaitingRun) {
   runCategory.value = null
   runAuthor.value = ''
   runPersona.value = null
+  runCategoryId.value = null
+  selectedPersonaId.value = null
   clear()
   comment.value = ''
   commentError.value = ''
@@ -213,16 +243,26 @@ async function openReview(run: ReviewWaitingRun) {
       runSources.value = sourcesFromRunDetail(detail)
       runAuthor.value = detail.created_by?.name ?? ''
       runPersona.value = detail.persona ?? null
+      selectedPersonaId.value = runPersona.value?.id ?? null
     }
   } catch {
     // Sem o detalhe da execução, o painel continua com título e resumo da fila.
   } finally {
     if (needsArticle && reviewingId.value === run.run_id) loadingArticle.value = false
   }
+  try {
+    const list = await api.get<Persona[]>('/personas')
+    if (reviewingId.value === run.run_id) allPersonas.value = list
+  } catch {
+    // Sem a lista, só a persona da execução fica selecionável.
+  }
   // Categoria do fluxo (a que o artigo recebe ao ser salvo). Só enfeita o painel e a prévia.
   try {
     const wf = await api.get<Workflow>(`/workflows/${run.workflow.id}`)
-    if (reviewingId.value === run.run_id && wf.category) runCategory.value = { name: wf.category.name, slug: wf.category.slug }
+    if (reviewingId.value === run.run_id && wf.category) {
+      runCategory.value = { name: wf.category.name, slug: wf.category.slug }
+      runCategoryId.value = wf.category.id
+    }
     if (reviewingId.value === run.run_id && !runAuthor.value) runAuthor.value = wf.created_by?.name ?? ''
   } catch {
     // Sem categoria: a prévia mostra o artigo sem ela.
@@ -241,10 +281,10 @@ function openPreviewTab() {
     category: runCategory.value,
     sources: runSources.value,
     // Quem publica é run.created_by -> criador do fluxo -> primeiro staff; sem isso, o admin logado.
-    author_name: runPersona.value?.name || runAuthor.value || adminUser.value?.name,
-    author_role: runPersona.value?.role,
-    author_avatar_url: runPersona.value?.avatar_url,
-    author_avatar_focus: runPersona.value?.avatar_focus,
+    author_name: selectedPersona.value?.name || runAuthor.value || adminUser.value?.name,
+    author_role: selectedPersona.value?.role,
+    author_avatar_url: selectedPersona.value?.avatar_url,
+    author_avatar_focus: selectedPersona.value?.avatar_focus,
   })
   openBlogPreview(`run-${run.run_id}`, payload)
 }
@@ -302,6 +342,7 @@ function decide(action: ApprovalAction) {
 async function sendDecision(action: ApprovalAction) {
   const run = reviewingRun.value
   if (!run || acting.value) return
+  if (action === 'approve' && personaBlocked.value) return
   clear()
   commentError.value = ''
   const text = comment.value.trim()
@@ -312,6 +353,7 @@ async function sendDecision(action: ApprovalAction) {
   acting.value = action
   const body: ApprovalInput = { action, article: articlePayload() }
   if (text) body.comment = text
+  if (action !== 'reject' && personaChanged.value) body.persona_id = selectedPersonaId.value
   try {
     await api.post(`/workflows/runs/${run.run_id}/approval`, body)
     toast.success(
@@ -500,13 +542,15 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
               </div>
               <p v-if="coverError" class="cover-error" role="alert">{{ coverError }}</p>
             </div>
-            <p v-if="runCategory || runPersona" class="cover-meta">
-              <span v-if="runCategory">Categoria: {{ runCategory.name }}</span>
-              <span v-if="runPersona" class="signed" data-testid="run-persona">
-                <AuthorAvatar :name="runPersona.name" :src="runPersona.avatar_url" :focus="runPersona.avatar_focus" :size="22" />
-                Assinado por: {{ runPersona.name }}
-              </span>
+            <p v-if="runCategory" class="cover-meta">
+              <span>Categoria: {{ runCategory.name }}</span>
             </p>
+            <div class="signed" data-testid="run-persona">
+              <AuthorAvatar v-if="selectedPersona" :name="selectedPersona.name" :src="selectedPersona.avatar_url" :focus="selectedPersona.avatar_focus" :size="28" />
+              <AdminField label="Assinado por" :error="personaBlocked ? 'Esta persona não pode assinar o artigo (inativa ou fora da categoria). Escolha outra para aprovar.' : undefined">
+                <AdminSelect v-model="selectedPersonaId" :options="personaOptions" placeholder="Usuário (padrão)" />
+              </AdminField>
+            </div>
             <p v-if="loadingArticle" class="muted" role="status">Carregando artigo…</p>
             <div class="review-grid" :class="{ previewing }">
             <form class="panel-form" novalidate @submit.prevent>
@@ -529,7 +573,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
                 <AdminTextarea v-model="comment" :rows="3" @update:model-value="commentError = ''" />
               </AdminField>
               <div class="panel-actions">
-                <button type="button" class="btn btn-sm" :disabled="!!acting" :aria-busy="acting === 'approve'" @click="decide('approve')">
+                <button type="button" class="btn btn-sm" :disabled="!!acting || personaBlocked" :aria-busy="acting === 'approve'" @click="decide('approve')">
                   {{ acting === 'approve' ? 'Aprovando…' : 'Aprovar' }}
                 </button>
                 <button type="button" class="btn btn-ghost btn-sm" :disabled="!!acting" :aria-busy="acting === 'changes'" @click="decide('changes')">
@@ -724,7 +768,9 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .cover-status { margin: 0; font-size: 13px; color: var(--muted); }
 .cover-error { margin: 0; font-size: 13px; color: var(--a-danger); overflow-wrap: anywhere; }
 .cover-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 0 0 14px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
-.signed { display: inline-flex; align-items: center; gap: 8px; }
+.signed { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; min-width: 0; }
+.signed > :last-child { flex: 1; min-width: 0; max-width: 360px; }
+.signed > :first-child:not(:last-child) { margin-top: 24px; flex: none; }
 .review-grid { display: grid; gap: 16px; min-width: 0; }
 .analysis-wrap { min-width: 0; }
 @media (min-width: 1200px) {

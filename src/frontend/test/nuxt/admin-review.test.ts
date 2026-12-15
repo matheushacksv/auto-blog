@@ -10,6 +10,8 @@ import type { WorkflowRunDetail } from '~~/shared/types/workflows'
 import { runDetailFx, stepRunFx, stepFx, workflowFx } from '../workflows-fixtures'
 import { byLabel } from './_admin'
 import { analysisFactory } from '../editor-fixtures'
+import { personaFx } from '../personas-fixtures'
+import type { Persona } from '~~/shared/types/personas'
 
 const NOW = Date.parse('2026-12-14T15:00:00Z')
 
@@ -114,6 +116,9 @@ registerEndpoint('/admin-api/workflow-runs/5', () => {
   return runDetail
 })
 let detailGets = 0
+let personaList: Persona[] = []
+registerEndpoint('/admin-api/personas', () => personaList)
+registerEndpoint('/admin-api/workflows/1', () => ({ ...workflowFx(), id: 1, category: { id: 3, name: 'Vendas', slug: 'vendas' } }))
 let pollScript: WorkflowRunDetail[] = []
 let coverPosts: any[] = []
 let coverError: ReturnType<typeof createError> | null = null
@@ -193,6 +198,7 @@ beforeEach(() => {
   countValue = emptyCounts()
   countCalls = 0
   queueCalls = 0
+  personaList = []
   approvalCalls = []
   patches = []
   approvalError = null
@@ -226,20 +232,22 @@ describe('capa e prévia no painel', () => {
     localStorage.clear()
     vi.spyOn(window, 'open').mockReturnValue(null)
     runDetail.persona = { id: 7, name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora', avatar_url: 'https://cdn.test/ana.webp' }
+    personaList = [personaFx({ id: 7, name: 'Ana Paula' })]
     const w = await mountReview()
     await openPanel(w)
-    await vi.waitFor(() => expect(w.find('[data-testid="run-persona"]').text()).toContain('Assinado por: Ana Paula'))
+    await vi.waitFor(() => expect((byLabel(w, 'Assinado por').element as HTMLSelectElement).value).toBe('7'))
     expect(w.find('[data-testid="run-persona"] img').attributes('src')).toBe('https://cdn.test/ana.webp')
     await w.findAll('button').find((b) => b.text().includes('Ver no blog'))!.trigger('click')
     const stored = JSON.parse(localStorage.getItem('ge-blog-preview:run-5')!)
     expect(stored.payload).toMatchObject({ author_name: 'Ana Paula', author_role: 'Consultora', author_avatar_url: 'https://cdn.test/ana.webp' })
   })
 
-  it('sem persona na execução, não mostra a assinatura', async () => {
+  it('sem persona na execução, "Assinado por" fica em "Usuário (padrão)" e sem avatar', async () => {
     const w = await mountReview()
     await openPanel(w)
     await vi.waitFor(() => expect(w.find('[data-testid="review-cover"]').exists()).toBe(true))
-    expect(w.find('[data-testid="run-persona"]').exists()).toBe(false)
+    expect((byLabel(w, 'Assinado por').element as HTMLSelectElement).value).toBe('')
+    expect(w.find('[data-testid="run-persona"] img').exists()).toBe(false)
   })
 
   it('mostra o placeholder sem capa', async () => {
@@ -651,5 +659,89 @@ describe('badge Para revisar no menu', () => {
       if (visibilityDescriptor) Object.defineProperty(document, 'visibilityState', visibilityDescriptor)
       else delete (document as any).visibilityState
     }
+  })
+})
+
+describe('assinatura na revisão', () => {
+  const ana = () => personaFx({ id: 7, name: 'Ana Paula', role: 'Consultora', avatar_url: 'https://cdn.test/ana.webp' })
+  const bia = () => personaFx({ id: 8, name: 'Bia Lima', role: 'Editora', avatar_url: 'https://cdn.test/bia.webp' })
+  const runAna = { id: 7, name: 'Ana Paula', slug: 'ana-paula', role: 'Consultora', avatar_url: 'https://cdn.test/ana.webp' }
+  const select = (w: Awaited<ReturnType<typeof mountReview>>) => byLabel(w, 'Assinado por')
+  const approve = (w: Awaited<ReturnType<typeof mountReview>>) => w.findAll('button').find((b) => b.text() === 'Aprovar')!
+
+  it('lista só personas ativas compatíveis e começa na persona da execução', async () => {
+    personaList = [
+      ana(), bia(),
+      personaFx({ id: 9, name: 'Inativa', is_active: false }),
+      personaFx({ id: 10, name: 'Outra categoria', categories: [{ id: 99, name: 'RH', slug: 'rh' }] }),
+      personaFx({ id: 11, name: 'Da categoria', categories: [{ id: 3, name: 'Vendas', slug: 'vendas' }] }),
+    ]
+    runDetail.persona = runAna
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(select(w).findAll('option').map((o) => o.text())).toEqual(['Usuário (padrão)', 'Ana Paula', 'Bia Lima', 'Da categoria']))
+    expect((select(w).element as HTMLSelectElement).value).toBe('7')
+  })
+
+  it('persona trocada vai na aprovação; sem troca, não envia persona_id', async () => {
+    personaList = [ana(), bia()]
+    runDetail.persona = runAna
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(select(w).findAll('option')).toHaveLength(3))
+    await select(w).setValue('8')
+    await approve(w).trigger('click')
+    await vi.waitFor(() => expect(approvalCalls).toHaveLength(1))
+    expect(approvalCalls[0]!.body.persona_id).toBe(8)
+  })
+
+  it('escolher "Usuário (padrão)" envia persona_id null', async () => {
+    personaList = [ana()]
+    runDetail.persona = runAna
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(select(w).findAll('option')).toHaveLength(2))
+    await select(w).setValue('')
+    await approve(w).trigger('click')
+    await vi.waitFor(() => expect(approvalCalls).toHaveLength(1))
+    expect(approvalCalls[0]!.body).toHaveProperty('persona_id', null)
+  })
+
+  it('sem troca não envia persona_id', async () => {
+    personaList = [ana(), bia()]
+    runDetail.persona = runAna
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(select(w).findAll('option')).toHaveLength(3))
+    await approve(w).trigger('click')
+    await vi.waitFor(() => expect(approvalCalls).toHaveLength(1))
+    expect(approvalCalls[0]!.body).not.toHaveProperty('persona_id')
+  })
+
+  it('a prévia usa a persona selecionada', async () => {
+    localStorage.clear()
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    personaList = [ana(), bia()]
+    runDetail.persona = runAna
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(select(w).findAll('option')).toHaveLength(3))
+    await select(w).setValue('8')
+    await w.findAll('button').find((b) => b.text().includes('Ver no blog'))!.trigger('click')
+    const stored = JSON.parse(localStorage.getItem('ge-blog-preview:run-5')!)
+    expect(stored.payload).toMatchObject({ author_name: 'Bia Lima', author_role: 'Editora', author_avatar_url: 'https://cdn.test/bia.webp' })
+  })
+
+  it('persona inativa da execução fica marcada e bloqueia aprovar', async () => {
+    personaList = [{ ...ana(), is_active: false }, bia()]
+    runDetail.persona = runAna
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(select(w).findAll('option').map((o) => o.text())).toContain('Ana Paula (inativa)'))
+    expect((select(w).element as HTMLSelectElement).value).toBe('7')
+    expect(approve(w).attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="run-persona"]').text()).toContain('não pode assinar')
+    await select(w).setValue('8')
+    expect(approve(w).attributes('disabled')).toBeUndefined()
   })
 })

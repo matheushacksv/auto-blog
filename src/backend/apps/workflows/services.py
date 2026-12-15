@@ -401,8 +401,11 @@ def regenerate_cover_service(user, run_id, prompt=""):
     return run
 
 
+_KEEP = object()
+
+
 @transaction.atomic
-def decide_approval_service(user, run_id, action, comment="", article=None):
+def decide_approval_service(user, run_id, action, comment="", article=None, persona_id=_KEEP):
     from apps.agents.seo import normalize_generated_article
     from apps.agents.writer import GeneratedArticle
     from apps.workflows.worker import apply_approval_decision
@@ -433,6 +436,11 @@ def decide_approval_service(user, run_id, action, comment="", article=None):
         if generated.model_dump() != run.context.get("article"):
             run.context["approval_editor_id"] = user.pk
             run.context["article"] = generated.model_dump()
+
+    if persona_id is not _KEEP and action != "reject":
+        if persona_id is not None:
+            validate_persona(persona_id, run_category_id(run))
+        run.context["persona_id"] = persona_id
 
     now = timezone.now()
     decision = action

@@ -345,6 +345,7 @@ class ApprovalIn(Schema):
     action: Literal["approve", "changes", "reject"]
     comment: str = ""
     article: ApprovalArticleIn | None = None
+    persona_id: int | None = None
 
 
 class ReviewLastOut(Schema):

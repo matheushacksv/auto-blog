@@ -19,6 +19,11 @@ do usuário admin. A persona é **só assinatura**: não muda o prompt nem o tex
   - No modo `random` sem nenhuma persona elegível, a execução segue sem persona e registra um aviso no log.
   - No modo `fixed`, se a persona tiver sido desativada ou apagada, segue sem persona da mesma forma.
   - A publicação aplica `article.persona = persona_id`, se o id ainda existir; se não, `null`.
+- Na revisão manual, o revisor pode trocar a assinatura (campo "Assinado por"). `POST /workflows/runs/{id}/approval`
+  aceita `persona_id` opcional: ausente mantém a escolha da execução, `null` tira a persona (assina o usuário) e um id
+  usa aquela persona. A persona precisa existir, estar ativa e permitir a categoria da execução, senão 400. Vale para
+  aprovar e pedir ajustes (grava em `run.context["persona_id"]`); em rejeitar é ignorado. O painel só envia o campo
+  se o revisor mudou o valor, e bloqueia "Aprovar" enquanto a persona selecionada for inativa ou incompatível.
 - Fluxos de atualização (`refresh`) **não** trocam a persona do artigo existente.
 - Jobs avulsos de agente (`GenerationJob`) não usam persona nesta rodada.
 - Apagar uma persona faz `article.persona = NULL` (`SET_NULL`). O artigo volta a mostrar o usuário.

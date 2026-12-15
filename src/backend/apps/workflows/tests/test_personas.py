@@ -88,3 +88,75 @@ def test_refresh_keeps_persona(staff, workflow_factory, article_factory):
     assert run_workflow_tick() == 1
     run.refresh_from_db()
     assert run.article == article and run.article.persona == original
+
+
+def _waiting_run(staff, workflow_factory, **kwargs):
+    workflow = workflow_factory(("draft", "approval", "publish"), **kwargs)
+    run = create_run_service(staff, workflow.pk)
+    assert run_workflow_tick() == 1
+    assert run_workflow_tick() == 1
+    run.refresh_from_db()
+    assert run.status == "waiting"
+    return run
+
+
+def _decide(api, run, **body):
+    return api.post(f"/workflows/runs/{run.pk}/approval", {"action": "approve", **body}, content_type="application/json")
+
+
+def _publish(staff, run):
+    run.refresh_from_db()
+    assert run_workflow_tick() == 1
+    run.refresh_from_db()
+    return run.article
+
+
+def test_approval_changes_persona(staff, staff_api, workflow_factory):
+    ana = Persona.objects.create(name="Ana")
+    bia = Persona.objects.create(name="Bia")
+    run = _waiting_run(staff, workflow_factory, persona_mode="fixed", persona_id=ana.pk)
+    response = _decide(staff_api, run, persona_id=bia.pk)
+    assert response.status_code == 200, response.content
+    assert response.json()["persona"]["id"] == bia.pk
+    assert _publish(staff, run).persona_id == bia.pk
+
+
+def test_approval_null_removes_persona(staff, staff_api, workflow_factory):
+    ana = Persona.objects.create(name="Ana")
+    run = _waiting_run(staff, workflow_factory, persona_mode="fixed", persona_id=ana.pk)
+    assert _decide(staff_api, run, persona_id=None).status_code == 200
+    assert _publish(staff, run).persona_id is None
+
+
+def test_approval_absent_keeps_persona(staff, staff_api, workflow_factory):
+    ana = Persona.objects.create(name="Ana")
+    run = _waiting_run(staff, workflow_factory, persona_mode="fixed", persona_id=ana.pk)
+    assert _decide(staff_api, run).status_code == 200
+    assert _publish(staff, run).persona_id == ana.pk
+
+
+def test_approval_invalid_persona(staff, staff_api, workflow_factory, category_factory):
+    category = category_factory()
+    other = category_factory()
+    inactive = Persona.objects.create(name="Off", is_active=False)
+    wrong = Persona.objects.create(name="Wrong")
+    wrong.categories.add(other)
+    run = _waiting_run(staff, workflow_factory, category_id=category.pk)
+    for bad in (inactive.pk, wrong.pk, 999999):
+        response = _decide(staff_api, run, persona_id=bad)
+        assert response.status_code == 400, response.content
+    run.refresh_from_db()
+    assert run.status == "waiting"
+    assert run.context.get("persona_id") is None
+
+
+def test_changes_keeps_persona_choice(staff, staff_api, workflow_factory):
+    bia = Persona.objects.create(name="Bia")
+    run = _waiting_run(staff, workflow_factory)
+    response = staff_api.post(
+        f"/workflows/runs/{run.pk}/approval",
+        {"action": "changes", "comment": "Ajuste", "persona_id": bia.pk}, content_type="application/json",
+    )
+    assert response.status_code == 200, response.content
+    run.refresh_from_db()
+    assert run.context["persona_id"] == bia.pk

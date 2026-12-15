@@ -124,6 +124,7 @@ def discard_refresh(request, run_id: int):
 def decide_approval(request, run_id: int, data: ApprovalIn):
     return services.decide_approval_service(
         request.auth, run_id, data.action, comment=data.comment, article=data.article,
+        **({"persona_id": data.persona_id} if "persona_id" in data.model_fields_set else {}),
     )
 
 

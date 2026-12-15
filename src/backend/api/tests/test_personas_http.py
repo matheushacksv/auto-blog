@@ -43,7 +43,7 @@ def test_persona_permissions(api, reader_api):
 
 
 @pytest.mark.parametrize("data", [
-    {"name": " "}, {"name": "a" * 81}, {"role": "a" * 101}, {"bio": "a" * 601},
+    {"name": " "}, {"name": "a" * 81}, {"role": "a" * 101}, {"bio": "a" * 801},
     {"category_ids": [0]}, {"avatar_url": "bad"}, {"linkedin_url": "bad"},
 ])
 def test_persona_validation(staff_api, data):

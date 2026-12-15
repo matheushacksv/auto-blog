@@ -164,14 +164,14 @@ describe('formulário da persona', () => {
     await flushPromises()
     expect(w.text()).toContain('Todas as categorias')
     await byLabel(w, 'Bio').setValue('abc')
-    expect(w.text()).toContain('3/600')
+    expect(w.text()).toContain('3/800')
     expect(w.find('textarea').attributes('maxlength')).toBeUndefined()
-    await byLabel(w, 'Bio').setValue('x'.repeat(601))
+    await byLabel(w, 'Bio').setValue('x'.repeat(801))
     await byLabel(w, 'Nome').setValue('Ana')
     await button(w, 'Criar persona').trigger('click')
     await flushPromises()
     expect(posts).toHaveLength(0)
-    expect(w.text()).toContain('Máximo de 600 caracteres.')
+    expect(w.text()).toContain('Máximo de 800 caracteres.')
   })
 
   it('mostra o erro 409 de slug duplicado no campo', async () => {

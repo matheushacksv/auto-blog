@@ -6,7 +6,7 @@ class Persona(models.Model):
     name = models.CharField(max_length=80)
     slug = models.SlugField(max_length=100, unique=True)
     role = models.CharField(max_length=100, blank=True)
-    bio = models.TextField(max_length=600, blank=True)
+    bio = models.TextField(max_length=800, blank=True)
     avatar_url = models.URLField(blank=True)
     linkedin_url = models.URLField(blank=True)
     categories = models.ManyToManyField("articles.Category", blank=True, related_name="personas")

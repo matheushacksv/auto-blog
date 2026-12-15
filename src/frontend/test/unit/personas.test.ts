@@ -47,11 +47,11 @@ describe('compatibilidade persona/categoria', () => {
 
 describe('formulário da persona', () => {
   it('valida nome, limites e LinkedIn', () => {
-    const f = { ...emptyPersonaForm(), bio: 'x'.repeat(601), role: 'y'.repeat(101), linkedin_url: 'linkedin.com/in/x' }
+    const f = { ...emptyPersonaForm(), bio: 'x'.repeat(801), role: 'y'.repeat(101), linkedin_url: 'linkedin.com/in/x' }
     expect(validatePersona(f)).toEqual({
       name: 'Informe o nome.',
       role: 'Máximo de 100 caracteres.',
-      bio: 'Máximo de 600 caracteres.',
+      bio: 'Máximo de 800 caracteres.',
       linkedin_url: 'Informe um endereço começando com https://.',
     })
     expect(validatePersona({ ...emptyPersonaForm(), name: 'Ana', linkedin_url: 'https://linkedin.com/in/ana' })).toEqual({})

@@ -10,7 +10,7 @@ class PersonaPatch(Schema):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     slug: str | None = Field(default=None, max_length=100)
     role: str | None = Field(default=None, max_length=100)
-    bio: str | None = Field(default=None, max_length=600)
+    bio: str | None = Field(default=None, max_length=800)
     avatar_url: HttpUrl | None = Field(default=None, max_length=200)
     linkedin_url: HttpUrl | None = Field(default=None, max_length=200)
     category_ids: list[int] | None = None

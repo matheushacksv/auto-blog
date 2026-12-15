@@ -35,7 +35,7 @@ Novo app `apps/personas`, com o modelo `Persona`:
 | `name` | Obrigatório, até 80 caracteres. |
 | `slug` | Único, gerado do nome e editável. |
 | `role` | Cargo ou título. Opcional, até 100 caracteres. |
-| `bio` | Opcional, até 600 caracteres. |
+| `bio` | Opcional, até 800 caracteres. |
 | `avatar_url` | URL, como `cover_image_url`. Upload pelo fluxo de mídia existente. |
 | `linkedin_url` | URL opcional. |
 | `categories` | Many-to-many com `articles.Category`, opcional. |
@@ -99,7 +99,7 @@ Backend com pytest, unit e http:
   - Lista em cards: avatar, nome, cargo, categorias, nº de artigos, ativa.
   - Formulário com:
     - avatar (upload pela mídia, com recorte quadrado via CSS e prévia circular);
-    - nome, slug, cargo e bio (contador de 600);
+    - nome, slug, cargo e bio (contador de 800);
     - LinkedIn;
     - categorias (multi-seleção; vazio = "Todas as categorias");
     - ativa.

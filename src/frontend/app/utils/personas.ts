@@ -4,7 +4,7 @@ import type { Persona, PersonaMode, PublicAuthor } from '~~/shared/types/persona
 import { authorPath } from '../../shared/utils/url'
 import { changedKeys, slugFromTitle } from './admin-content'
 
-export const PERSONA_BIO_MAX = 600
+export const PERSONA_BIO_MAX = 800
 
 // ---------- Compatibilidade ----------
 

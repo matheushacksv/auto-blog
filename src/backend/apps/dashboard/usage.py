@@ -30,7 +30,10 @@ TEXT_RATES = {
 }
 
 
-IMAGE_RATES = {"gpt-image-2": {"input": "5", "output": "30"}}
+IMAGE_RATES = {
+    "gpt-image-2": {"input": "5", "output": "30"},
+    "gpt-image-2.5-flare": {"input": "5", "output": "30"},
+}
 WEB_SEARCH_USD = Decimal("0.01")
 
 

@@ -426,7 +426,7 @@ def estimate_workflow_service(user, steps, mode):
         model = config.get("model") or (agent.model if agent else None)
         effort = config.get("effort") or (agent.effort if agent else None)
         if kind == StepKind.IMAGE:
-            model = config.get("model", "gpt-image-2")
+            model = config.get("model", "gpt-image-2.5-flare")
         inputs = outputs = samples = 0
         cost = Decimal(0)
         if kind in _DEFAULT_TOKENS:

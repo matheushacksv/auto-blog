@@ -196,7 +196,7 @@ export function configSummary(step: DiagramStep, kinds: WorkflowStepKind[] = [])
       return `${words.toLocaleString('pt-BR')} palavras`
     }
     case 'image': {
-      const model = String(cfg.model ?? 'gpt-image-2')
+      const model = String(cfg.model ?? 'gpt-image-2.5-flare')
       const size = String(cfg.size ?? '1536x1024')
       const style = String(cfg.style ?? '').trim()
       return [model, size, style ? `estilo: ${style}` : ''].filter(Boolean).join(' · ')
@@ -764,6 +764,7 @@ export const MODEL_PRICES: Record<string, [string, string]> = {
   'gpt-5.4-mini': ['0,75', '4,50'],
   'gpt-5.4-nano': ['0,20', '1,25'],
   'gpt-image-2': ['5', '30'],
+  'gpt-image-2.5-flare': ['5', '30'],
 }
 
 const CLAUDE_ID = /^claude-(opus|sonnet|haiku)-(\d+)-(\d+)$/

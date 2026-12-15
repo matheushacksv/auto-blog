@@ -99,9 +99,9 @@ def test_cover_error_and_retry_without_image_step(staff, waiting, credential_fac
     waiting.refresh_from_db()
     assert waiting.context["cover_image_url"] == MediaFile.objects.get().url
     args = generate.call_args.kwargs
-    assert (args["model"], args["size"]) == ("gpt-image-2", "1536x1024")
+    assert (args["model"], args["size"]) == ("gpt-image-2.5-flare", "1536x1024")
     assert args["quality"] == "medium"
-    assert waiting.steps.get(kind="image").model_used == "gpt-image-2"
+    assert waiting.steps.get(kind="image").model_used == "gpt-image-2.5-flare"
     assert "Instruções do revisor" not in args["prompt"]
 
 

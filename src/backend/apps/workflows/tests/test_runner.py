@@ -149,8 +149,8 @@ def test_image_step_defaults_to_gpt_image_2(monkeypatch):
     calls = _fake_openai(monkeypatch)
     result = AgnoStepRunner().run(StepRequest(kind="image", instructions="", config={}, context=IMAGE_CONTEXT,
                                               topic="", api_key="fake"))
-    assert calls[0]["model"] == "gpt-image-2"
-    assert result.model_used == "gpt-image-2"
+    assert calls[0]["model"] == "gpt-image-2.5-flare"
+    assert result.model_used == "gpt-image-2.5-flare"
     assert result.image_bytes == b"img"
 
 

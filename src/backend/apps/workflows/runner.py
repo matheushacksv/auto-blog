@@ -84,7 +84,7 @@ def _parse_output(schema, content):
 def generate_image(request: StepRequest, *, reviewer_prompt: str | None = None) -> StepResult:
     config = request.config
     article = request.context["article"]
-    model = config.get("model", "gpt-image-2")
+    model = config.get("model", "gpt-image-2.5-flare")
     prompt = (
         "Crie uma imagem de capa editorial para o artigo abaixo. Evite texto sobreposto.\n"
         f"Título: {article['title']}\nResumo: {article['excerpt']}\n"

@@ -26,7 +26,7 @@ export const stepKindsFx = (withMaxVisits = true): WorkflowStepKind[] => [
     needs_article: true,
     terminal: false,
     config_fields: [
-      { name: 'model', type: 'str', label: 'Modelo', default: 'gpt-image-2' },
+      { name: 'model', type: 'str', label: 'Modelo', default: 'gpt-image-2.5-flare' },
       { name: 'style', type: 'str', label: 'Estilo', default: '' },
       { name: 'size', type: 'enum', label: 'Tamanho', default: '1536x1024', options: ['1536x1024', '1024x1024', '1024x1536'] },
       ...(withMaxVisits ? [maxVisitsField] : []),

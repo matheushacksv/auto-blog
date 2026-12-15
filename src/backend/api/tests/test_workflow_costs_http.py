@@ -45,7 +45,7 @@ def test_overrides_and_catalog(staff_api, agent_factory):
 def test_run_and_execution_costs(staff_api, workflow_factory, job_factory):
     now = timezone.now()
     run = WorkflowRun.objects.create(workflow=workflow_factory(), scheduled_for=now, input_tokens=300, output_tokens=4500)
-    for kind, model in [("image", "gpt-image-2"), ("review", "unknown"), ("draft", "claude-sonnet-5-5")]:
+    for kind, model in [("image", "gpt-image-2.5-flare"), ("review", "unknown"), ("draft", "claude-sonnet-5-5")]:
         WorkflowStepRun.objects.create(
             run=run, step_key=kind, kind=kind, iteration=1, started_at=now, model_used=model,
             input_tokens=100, output_tokens=1500,

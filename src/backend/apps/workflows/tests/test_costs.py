@@ -18,8 +18,8 @@ def step(kind, agent=None, **config):
 
 
 def test_rates():
-    assert estimate_cost("gpt-image-2", 100, 1500, image=True) == Decimal("0.0455")
-    assert estimate_cost("gpt-image-2", 100, 1500) is None
+    assert estimate_cost("gpt-image-2.5-flare", 100, 1500, image=True) == Decimal("0.0455")
+    assert estimate_cost("gpt-image-2.5-flare", 100, 1500) is None
     assert estimate_cost("gpt-5.4-mini-2026-03-17", 1000, 100) == Decimal("0.0012")
 
 
@@ -40,7 +40,7 @@ def test_default_estimates(staff, agent_factory, quality):
     }
     assert result["notes"] == ["A pesquisa inclui até 5 buscas na web (US$ 0,05)."]
     assert (draft["model"], draft["effort"], draft["usd"]) == ("claude-opus-5-5", "high", "0.24")
-    assert (cover["model"], cover["usd"]) == ("gpt-image-2", "0.05")
+    assert (cover["model"], cover["usd"]) == ("gpt-image-2.5-flare", "0.05")
     assert approval["usd"] == publish["usd"] == "0.00"
     assert result["total_min_usd"] == result["total_max_usd"] == "0.70"
 

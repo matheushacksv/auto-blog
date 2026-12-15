@@ -24,7 +24,7 @@ KINDS = {
     StepKind.IMAGE: (
         "Gera a capa do artigo.", False, True,
         [
-            field("model", "str", "Modelo", "gpt-image-2"),
+            field("model", "str", "Modelo", "gpt-image-2.5-flare"),
             field("quality", "enum", "Qualidade", "medium", options=["low", "medium", "high", "auto"]),
             field("style", "str", "Estilo", ""),
             field("size", "enum", "Tamanho", "1536x1024", options=["1536x1024", "1024x1024", "1024x1536"]),

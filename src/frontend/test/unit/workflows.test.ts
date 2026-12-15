@@ -147,8 +147,8 @@ describe('resumos do cartão', () => {
   it('config por kind', () => {
     expect(configSummary({ key: 'd', name: 'D', kind: 'draft', config: { target_words: 1200 } })).toBe('1.200 palavras')
     expect(configSummary({ key: 'd', name: 'D', kind: 'draft', config: {} })).toBe('Tamanho padrão')
-    expect(configSummary({ key: 'i', name: 'I', kind: 'image', config: {} })).toBe('gpt-image-2 · 1536x1024')
-    expect(configSummary({ key: 'i', name: 'I', kind: 'image', config: { model: 'gpt-image-2', size: '1024x1024', style: 'aquarela' } })).toBe('gpt-image-2 · 1024x1024 · estilo: aquarela')
+    expect(configSummary({ key: 'i', name: 'I', kind: 'image', config: {} })).toBe('gpt-image-2.5-flare · 1536x1024')
+    expect(configSummary({ key: 'i', name: 'I', kind: 'image', config: { model: 'gpt-image-2.5-flare', size: '1024x1024', style: 'aquarela' } })).toBe('gpt-image-2.5-flare · 1024x1024 · estilo: aquarela')
     expect(configSummary({ key: 'r', name: 'R', kind: 'review', config: { threshold: 75 } })).toBe('Nota mínima 75')
     expect(configSummary({ key: 'p', name: 'P', kind: 'publish', config: { status: 'review' } })).toBe('Envia para revisão')
     expect(configSummary({ key: 'a', name: 'A', kind: 'approval', config: { timeout_hours: 48, on_timeout: 'review' } })).toBe('Espera até 48 h e depois envia para revisão')
@@ -170,9 +170,9 @@ describe('resumos do cartão', () => {
 
 describe('montagem do payload', () => {
   it('etapa criada a partir do catálogo usa os defaults da config', () => {
-    const kinds = [kind({ kind: 'image', label: 'Capa', config_fields: [{ name: 'model', type: 'str', label: 'Modelo', default: 'gpt-image-2' }] })]
+    const kinds = [kind({ kind: 'image', label: 'Capa', config_fields: [{ name: 'model', type: 'str', label: 'Modelo', default: 'gpt-image-2.5-flare' }] })]
     const created = createStepForm('image', kinds, ['capa'])
-    expect(created).toMatchObject({ key: 'capa_2', kind: 'image', agent_id: null, config: { model: 'gpt-image-2' } })
+    expect(created).toMatchObject({ key: 'capa_2', kind: 'image', agent_id: null, config: { model: 'gpt-image-2.5-flare' } })
   })
 
   it('aprovação manual nasce sem agente e com prazo nulo e revisão no timeout', () => {

@@ -10,7 +10,7 @@ Objetivo:
 
 A fonte única é `apps/dashboard/usage.py`, que já tem `TEXT_RATES` para os modelos Claude e GPT. Acrescentar:
 
-- `IMAGE_RATES["gpt-image-2"] = {"input": "5", "output": "30"}`. O input é texto do prompt, o output são
+- `IMAGE_RATES` cobre `gpt-image-2.5-flare` (padrão) e `gpt-image-2` (execuções antigas), ambos `{"input": "5", "output": "30"}`. O input é texto do prompt, o output são
   os tokens de imagem. O `usage` da OpenAI vem em `input_tokens` e `output_tokens` e já é gravado no
   step run.
 - `WEB_SEARCH_USD = Decimal("0.01")` por busca (US$ 10 por 1.000). O número real de buscas não é gravado,

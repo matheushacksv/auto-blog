@@ -5,6 +5,8 @@ from apps.workflows import services
 from apps.workflows.schemas import (
     ApprovalIn,
     CoverIn,
+    EstimateIn,
+    EstimateOut,
     ReviewCountsOut,
     ReviewQueueOut,
     SimulateIn,
@@ -43,6 +45,11 @@ def list_step_kinds(request):
 @router.get("/workflows/templates", response=list[WorkflowTemplateOut])
 def list_templates(request):
     return services.list_templates_service(request.auth)
+
+
+@router.post("/workflows/estimate", response=EstimateOut)
+def estimate_workflow(request, data: EstimateIn):
+    return services.estimate_workflow_service(request.auth, [step.model_dump() for step in data.steps], data.mode)
 
 
 @router.post("/workflows/simulate", response=SimulationOut)

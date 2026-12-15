@@ -9,6 +9,7 @@ from apps.articles.schemas import CategoryOut, _clean_tags
 from apps.personas.models import Persona
 from apps.personas.schemas import CategoryRefOut, PersonaRefOut, RunPersonaOut
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
+from apps.workflows.services import recorded_cost, run_cost
 from core.text import make_excerpt
 
 
@@ -103,9 +104,37 @@ class SimulationScenario(Schema):
         return self
 
 
-class SimulateIn(Schema):
+class EstimateIn(Schema):
     steps: list[StepIn]
     mode: Literal["new", "refresh"] = "new"
+
+
+class RepeatOut(Schema):
+    min: int
+    max: int
+
+
+class StepEstimateOut(Schema):
+    key: str
+    kind: StepKind
+    model: str | None
+    effort: str | None
+    input_tokens: int
+    output_tokens: int
+    usd: str | None
+    basis: Literal["history", "default"]
+    samples: int
+    repeats: RepeatOut
+
+
+class EstimateOut(Schema):
+    steps: list[StepEstimateOut]
+    total_min_usd: str
+    total_max_usd: str
+    notes: list[str]
+
+
+class SimulateIn(EstimateIn):
     scenario: SimulationScenario = Field(default_factory=SimulationScenario)
 
 
@@ -170,6 +199,12 @@ class WorkflowRunListOut(ModelSchema):
 
 
 class StepRunOut(ModelSchema):
+    cost_usd: str | None
+
+    @staticmethod
+    def resolve_cost_usd(obj):
+        return recorded_cost(obj)
+
     class Meta:
         model = WorkflowStepRun
         fields = [
@@ -191,6 +226,19 @@ class CoverJobOut(Schema):
 
 
 class WorkflowRunOut(WorkflowRunListOut):
+    cost_usd: str | None
+    cost_partial: bool
+
+    @staticmethod
+    def resolve_cost_usd(obj):
+        return run_cost(obj.steps.all()) or "0.00"
+
+    @staticmethod
+    def resolve_cost_partial(obj):
+        return any(
+            (step.input_tokens or step.output_tokens) and recorded_cost(step) is None for step in obj.steps.all()
+        )
+
     persona: RunPersonaOut | None
 
     @staticmethod

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkflowDetail, WorkflowStepKind, WorkflowStepRun, WorkflowTemplate } from '../../shared/types/workflows'
 import {
+  effortLabel, estimateByKey, formatUsd, formatUsdRange, modelLabel, modelPriceLabel, runCostLabel, stepCostLabel,
   agentSummary,
   buildWorkflowPayload,
   cloneStepForm,
@@ -450,5 +451,38 @@ describe('highlightFromPath', () => {
     const h = highlightFromPath([item('a', 1, 'b'), item('b', 1, 'a'), item('a', 2, 'b'), item('b', 2, 'end')])
     expect(h.visits).toEqual({ a: [1, 2], b: [1, 2] })
     expect(h.edges.sort()).toEqual(['a→b', 'b→a', 'b→end'])
+  })
+})
+
+describe('custos dos fluxos', () => {
+  it('formata dólar em pt-BR', () => {
+    expect(formatUsd('0.42')).toBe('US$ 0,42')
+    expect(formatUsd(1234.5)).toBe('US$ 1.234,50')
+    expect(formatUsd('0.0042')).toBe('US$ 0,0042')
+    expect(formatUsd('0')).toBe('US$ 0,00')
+    expect(formatUsd(null)).toBe('-')
+    expect(formatUsd('abc')).toBe('-')
+  })
+  it('formata faixa', () => {
+    expect(formatUsdRange('0.42', '0.71')).toBe('US$ 0,42 – 0,71')
+    expect(formatUsdRange('0.42', '0.42')).toBe('US$ 0,42')
+    expect(formatUsdRange(null, '0.71')).toBe('US$ 0,71')
+  })
+  it('rotula modelo, preço e esforço', () => {
+    expect(modelLabel('claude-sonnet-5-5')).toBe('Claude Sonnet 5.5')
+    expect(modelLabel('gpt-5.4')).toBe('gpt-5.4')
+    expect(modelPriceLabel('claude-opus-5-5')).toBe('US$ 4 / US$ 20 por 1M')
+    expect(modelPriceLabel('modelo-x')).toBe('')
+    expect(effortLabel('xhigh')).toBe('Muito alto')
+  })
+  it('rotula custo da etapa e da execução', () => {
+    expect(stepCostLabel({ usd: '0.12' })).toBe('≈ US$ 0,12')
+    expect(stepCostLabel({ usd: null })).toBe('sem preço')
+    expect(runCostLabel('0.58')).toBe('US$ 0,58')
+    expect(runCostLabel('0.58', true)).toBe('US$ 0,58 (parcial)')
+    expect(runCostLabel(null, true)).toBe('-')
+  })
+  it('indexa estimativas por chave', () => {
+    expect(estimateByKey(null)).toEqual({})
   })
 })

@@ -138,6 +138,8 @@ export interface WorkflowRunListItem {
   error_code: string | null
   input_tokens: number | null
   output_tokens: number | null
+  /** Custo em USD (string decimal); ausente em backends antigos, `null` sem tokens/preço. */
+  cost_usd?: string | null
   created_by?: CreatedBy | null
   /** Persona escolhida no início da execução (`context.persona_id`). */
   persona?: RunPersona | null
@@ -303,6 +305,8 @@ export interface WorkflowStepRun {
   input_tokens: number | null
   output_tokens: number | null
   model_used: string | null
+  /** Custo em USD (string decimal), calculado do modelo e dos tokens; `null` sem preço. */
+  cost_usd?: string | null
   started_at: string | null
   finished_at: string | null
 }
@@ -330,6 +334,8 @@ export interface WorkflowRunDetail extends WorkflowRunListItem {
   /** Snapshot do fluxo no momento da execução. */
   workflow_steps: WorkflowStep[]
   final_score: number | null
+  /** `true` quando alguma etapa com tokens ficou sem preço (o total é parcial). */
+  cost_partial?: boolean
   /** Contexto da atualização (fluxos `refresh`); `null` nos demais. */
   refresh: RunRefresh | null
   /** Texto anterior do artigo alvo, gravado ao aplicar a atualização. */
@@ -396,4 +402,38 @@ export interface SimulationResult {
   outcome: SimulationOutcome
   summary: string
   warnings: string[]
+}
+
+// ---------- Estimativa de custo (POST /workflows/estimate) ----------
+// Contrato: docs/custos-dos-fluxos.md.
+
+export type WorkflowEffort = 'low' | 'medium' | 'high' | 'xhigh'
+export type ImageQuality = 'low' | 'medium' | 'high' | 'auto'
+
+export interface WorkflowEstimateRequest {
+  steps: WorkflowStepInput[]
+  mode: WorkflowMode
+}
+
+export interface WorkflowStepEstimate {
+  key: string
+  kind: WorkflowKind
+  /** Modelo efetivo (override da etapa ou do agente); `null` em etapas sem modelo. */
+  model: string | null
+  effort: WorkflowEffort | null
+  input_tokens: number
+  output_tokens: number
+  /** String decimal; `null` quando o modelo não tem preço conhecido. */
+  usd: string | null
+  /** `history` = média das últimas execuções; `default` = padrão sem histórico. */
+  basis: 'history' | 'default'
+  samples: number
+  repeats: { min: number; max: number }
+}
+
+export interface WorkflowEstimate {
+  steps: WorkflowStepEstimate[]
+  total_min_usd: string
+  total_max_usd: string
+  notes: string[]
 }

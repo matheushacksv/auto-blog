@@ -44,7 +44,7 @@ def test_cover_lifecycle(staff, credential_factory, workflow_factory, generate):
     for _ in range(3):
         run_workflow_tick()
     run.refresh_from_db()
-    run.workflow_steps[1]["config"] = {"model": "custom", "size": "1024x1024", "style": "Aquarela"}
+    run.workflow_steps[1]["config"] = {"model": "custom", "size": "1024x1024", "style": "Aquarela", "quality": "high"}
     run.save(update_fields=["workflow_steps"])
     initial = run.input_tokens, run.output_tokens
     previous = run.context["cover_image_url"]
@@ -65,6 +65,7 @@ def test_cover_lifecycle(staff, credential_factory, workflow_factory, generate):
     assert run_workflow_tick() == 1
     args = generate.call_args.kwargs
     assert (args["model"], args["size"]) == ("custom", "1024x1024")
+    assert args["quality"] == "high"
     assert article["title"] in args["prompt"] and article["excerpt"] in args["prompt"]
     assert args["prompt"].endswith("Estilo: Aquarela\nInstruções do revisor: Mais azul")
     run.refresh_from_db()
@@ -72,7 +73,10 @@ def test_cover_lifecycle(staff, credential_factory, workflow_factory, generate):
     assert run.context["article"]["title"] == "Edição manual"
     job = run.context["cover_job"]
     assert job["status"] == "done" and job["finished_at"] and job["error"] == ""
-    output = run.steps.get(kind="image").output
+    original, regenerated = run.steps.filter(kind="image")
+    assert original.output["cover_image_url"] == previous
+    assert (regenerated.model_used, regenerated.input_tokens, regenerated.output_tokens) == ("custom", 7, 13)
+    output = regenerated.output
     assert previous != run.context["cover_image_url"] == output["cover_image_url"]
     assert MediaFile.objects.get(pk=output["media_id"]).url == output["cover_image_url"]
     assert (run.input_tokens, run.output_tokens) == (initial[0] + 7, initial[1] + 13)
@@ -96,6 +100,8 @@ def test_cover_error_and_retry_without_image_step(staff, waiting, credential_fac
     assert waiting.context["cover_image_url"] == MediaFile.objects.get().url
     args = generate.call_args.kwargs
     assert (args["model"], args["size"]) == ("gpt-image-2", "1536x1024")
+    assert args["quality"] == "medium"
+    assert waiting.steps.get(kind="image").model_used == "gpt-image-2"
     assert "Instruções do revisor" not in args["prompt"]
 
 

@@ -166,3 +166,23 @@ def test_image_step_error_includes_api_message(monkeypatch):
     with pytest.raises(WriterError, match=r"HTTP 400: The model 'x' does not exist\."):
         AgnoStepRunner().run(StepRequest(kind="image", instructions="", config={"model": "x"}, context=IMAGE_CONTEXT,
                                          topic="", api_key="fake"))
+
+
+@pytest.mark.parametrize("override", [True, False])
+def test_step_model_and_effort(agent_factory, fake_writer, monkeypatch, override):
+    agent = agent_factory(model="claude-opus-5-5", effort="high")
+    req = request(agent, "draft")
+    req.config.update(model="claude-sonnet-5-5" if override else "", effort="low" if override else "")
+    run = fake_writer._run
+
+    def without_model(*args, **kwargs):
+        response = run(*args, **kwargs)
+        response.model = None
+        return response
+
+    monkeypatch.setattr(fake_writer, "_run", without_model)
+    result = AgnoStepRunner().run(req)
+    brief = fake_writer.calls[0].brief
+    assert result.model_used == brief.model == ("claude-sonnet-5-5" if override else agent.model)
+    assert brief.effort == ("low" if override else agent.effort)
+    assert (agent.model, agent.effort) == ("claude-opus-5-5", "high")

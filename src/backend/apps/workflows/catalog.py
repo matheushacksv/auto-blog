@@ -1,3 +1,4 @@
+from apps.agents.models import WritingAgent
 from apps.workflows.models import StepKind
 
 
@@ -7,18 +8,24 @@ def field(name, type_, label, default, **constraints):
 
 MAX_VISITS = field("max_visits", "int", "Máximo de visitas", 3, min=1, max=10)
 
+AGENT_FIELDS = [
+    field("model", "str", "Modelo", ""),
+    field("effort", "enum", "Esforço", "", options=WritingAgent.Effort.values),
+]
+
 KINDS = {
-    StepKind.RESEARCH: ("Pesquisa o tema e reúne notas.", True, False, [], []),
+    StepKind.RESEARCH: ("Pesquisa o tema e reúne notas.", True, False, AGENT_FIELDS, []),
     StepKind.DRAFT: (
         "Escreve o artigo a partir das notas.", True, False,
-        [field("target_words", "int", "Número de palavras", None, min=300, max=5000)],
+        [field("target_words", "int", "Número de palavras", None, min=300, max=5000), *AGENT_FIELDS],
         ["word_count"],
     ),
-    StepKind.REWRITE: ("Reescreve o artigo atual.", True, True, [], ["word_count"]),
+    StepKind.REWRITE: ("Reescreve o artigo atual.", True, True, AGENT_FIELDS, ["word_count"]),
     StepKind.IMAGE: (
         "Gera a capa do artigo.", False, True,
         [
             field("model", "str", "Modelo", "gpt-image-2"),
+            field("quality", "enum", "Qualidade", "medium", options=["low", "medium", "high", "auto"]),
             field("style", "str", "Estilo", ""),
             field("size", "enum", "Tamanho", "1536x1024", options=["1536x1024", "1024x1024", "1024x1536"]),
         ],
@@ -26,7 +33,7 @@ KINDS = {
     ),
     StepKind.REVIEW: (
         "Avalia o artigo e dá feedback.", True, True,
-        [field("threshold", "int", "Nota mínima", 80, min=0, max=100)],
+        [field("threshold", "int", "Nota mínima", 80, min=0, max=100), *AGENT_FIELDS],
         ["score", "approved"],
     ),
     StepKind.APPROVAL: (

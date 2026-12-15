@@ -6,7 +6,7 @@
  */
 import type { WorkflowStepRun } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
-import { actorLabel, decisionLabel, describeWorkflowError, STEP_STATUS_LABEL } from '~/utils/workflows'
+import { actorLabel, decisionLabel, describeWorkflowError, formatUsd, STEP_STATUS_LABEL } from '~/utils/workflows'
 
 const props = withDefaults(defineProps<{ run: WorkflowStepRun; runId?: number | null }>(), { runId: null })
 
@@ -136,9 +136,10 @@ const tokens = computed(() => (props.run.input_tokens || props.run.output_tokens
 
     <p v-else class="muted">Sem saída registrada para esta etapa.</p>
 
-    <footer v-if="run.model_used || tokens" class="foot">
+    <footer v-if="run.model_used || tokens || run.cost_usd" class="foot">
       <span v-if="run.model_used" class="mono">{{ run.model_used }}</span>
       <span v-if="tokens" class="mono">{{ tokens }} tokens</span>
+      <span v-if="run.cost_usd" class="mono" data-testid="step-cost">{{ formatUsd(run.cost_usd) }}</span>
     </footer>
   </article>
 </template>

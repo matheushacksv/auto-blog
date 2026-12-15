@@ -1,11 +1,13 @@
 """Lista unificada de execuções: runs de fluxos + jobs de agentes, da mais nova para a mais antiga."""
 
+from collections import defaultdict
 from typing import Literal
 
 from ninja import Field, Schema
 
 from apps.agents.services import list_jobs_service
-from apps.workflows.services import list_runs_service
+from apps.workflows.models import WorkflowStepRun
+from apps.workflows.services import list_runs_service, recorded_cost, run_cost
 
 ExecutionType = Literal["workflow", "agent"]
 ExecutionStatus = Literal["pending", "running", "waiting", "succeeded", "failed", "cancelled", "canceled"]
@@ -42,6 +44,7 @@ class ExecutionOut(Schema):
     error: str
     input_tokens: int | None
     output_tokens: int | None
+    cost_usd: str | None
     scheduled_for: str | None
     started_at: str | None
     finished_at: str | None
@@ -85,7 +88,7 @@ def _from_run(run):
 def _from_job(job):
     return {
         **_common(job, "agent", job.agent, f"/admin/execucoes?job={job.pk}"),
-        "current_step": None, "outcome": None,
+        "current_step": None, "outcome": None, "cost_usd": recorded_cost(job),
     }
 
 
@@ -115,4 +118,12 @@ def list_executions_service(
         rows += [_from_job(j) for j in jobs.order_by("-created_at", "-pk")[:take]]
     rows.sort(key=lambda r: r["_sort"], reverse=True)
     items = [{k: v for k, v in r.items() if k != "_sort"} for r in rows[offset:take]]
+    workflows = [item for item in items if item["type"] == "workflow"]
+    steps = defaultdict(list)
+    for step in WorkflowStepRun.objects.filter(run_id__in=[item["id"] for item in workflows]).order_by().only(
+        "run_id", "model_used", "kind", "input_tokens", "output_tokens",
+    ):
+        steps[step.run_id].append(step)
+    for item in workflows:
+        item["cost_usd"] = run_cost(steps[item["id"]])
     return {"items": items, "count": count}

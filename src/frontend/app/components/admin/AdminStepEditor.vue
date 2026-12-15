@@ -4,11 +4,11 @@
  * montada a partir de `config_fields` do catálogo e as condições são selects de
  * variável/operador/valor/destino (com "senão" e "fim").
  */
-import type { Agent } from '~~/shared/types/agents'
-import type { WorkflowOperator, WorkflowTransition, WorkflowVariable } from '~~/shared/types/workflows'
+import type { Agent, ProviderCatalog } from '~~/shared/types/agents'
+import type { WorkflowOperator, WorkflowStepEstimate, WorkflowTransition, WorkflowVariable } from '~~/shared/types/workflows'
 import {
   approvalOnTimeout, approvalTimeoutHours, APPROVAL_ON_TIMEOUT_OPTIONS,
-  CONDITION_OPS, CONDITION_VARS, isBoolVar, kindLabel, kindNeedsAgent, OP_LABEL, stepKeyFromName,
+  CONDITION_OPS, CONDITION_VARS, CUSTOM_CONFIG_FIELDS, effortLabel, IMAGE_QUALITY_OPTIONS, isBoolVar, modelLabel, MODEL_OVERRIDE_KINDS, modelPriceLabel, stepCostLabel, STEP_EFFORT_OPTIONS, kindLabel, kindNeedsAgent, OP_LABEL, stepKeyFromName,
   uniqueStepKey, VAR_LABEL, type WorkflowFormStep,
 } from '~/utils/workflows'
 
@@ -19,6 +19,10 @@ const props = defineProps<{
   steps: WorkflowFormStep[]
   index: number
   errors?: Record<string, string>
+  /** Catálogo de provedores (`/agents/providers`); sem ele o seletor mostra só o modelo do agente. */
+  providers?: ProviderCatalog[]
+  /** Custo estimado desta etapa; `null` enquanto não há estimativa. */
+  estimate?: WorkflowStepEstimate | null
 }>()
 const emit = defineEmits<{ 'update:step': [step: WorkflowFormStep]; close: [] }>()
 
@@ -26,9 +30,33 @@ const emit = defineEmits<{ 'update:step': [step: WorkflowFormStep]; close: [] }>
 const meta = computed(() => props.kinds.find((k) => k.kind === props.step.kind) ?? null)
 const isApproval = computed(() => props.step.kind === 'approval')
 // Aprovação manual tem campos próprios (prazo com opção "sem prazo" e "Ao expirar").
+// Modelo, esforço e qualidade têm seção própria (com rótulos e preços), então saem do laço genérico.
 const configFields = computed(() => (meta.value?.config_fields ?? []).filter((f) =>
-  !(isApproval.value && ['timeout_hours', 'on_timeout', 'max_visits'].includes(f.name)),
+  !(isApproval.value && ['timeout_hours', 'on_timeout', 'max_visits'].includes(f.name))
+  && !(CUSTOM_CONFIG_FIELDS.includes(f.name) && !(f.name === 'model' && props.step.kind === 'image')),
 ))
+const hasModelSection = computed(() => MODEL_OVERRIDE_KINDS.includes(props.step.kind))
+const isImage = computed(() => props.step.kind === 'image')
+const stepAgent = computed(() => props.agents.find((a) => a.id === props.step.agent_id) ?? null)
+const modelOptions = computed(() => {
+  const agent = stepAgent.value
+  const catalog = props.providers?.find((p) => p.provider === agent?.provider)
+  const ids = [...(catalog?.models ?? (agent ? [agent.model] : []))]
+  const current = String(props.step.config.model ?? '')
+  if (current && !ids.includes(current)) ids.push(current)
+  const suffix = (id: string) => (modelPriceLabel(id) ? ` · ${modelPriceLabel(id)}` : '')
+  return [
+    { value: '', label: agent ? `Padrão do agente (${modelLabel(agent.model)})` : 'Padrão do agente' },
+    ...ids.map((id) => ({ value: id, label: `${modelLabel(id)}${suffix(id)}` })),
+  ]
+})
+const effortOptions = computed(() => [
+  { value: '', label: stepAgent.value ? `Padrão do agente (${effortLabel(stepAgent.value.effort)})` : 'Padrão do agente' },
+  ...STEP_EFFORT_OPTIONS,
+])
+function setOverride(name: 'model' | 'effort', value: string | number | null) {
+  setConfig(name, value ? String(value) : undefined)
+}
 const timeoutId = useId()
 const timeoutHours = computed(() => approvalTimeoutHours(props.step.config))
 const noDeadline = computed(() => timeoutHours.value === null)
@@ -159,6 +187,27 @@ const boolValue = (index: number) => (props.step.transitions[index]?.when?.value
         <AdminTextarea :model-value="step.instructions" :rows="4" placeholder="Ex.: deixe o texto mais apelativo, sem exagerar." @update:model-value="patch({ instructions: $event })" />
       </AdminField>
 
+      <div v-if="hasModelSection" class="config" data-testid="model-section">
+        <p class="section-title">Modelo e esforço</p>
+        <div class="grid">
+          <AdminField label="Modelo" :error="error('config.model')">
+            <AdminSelect :model-value="String(step.config.model ?? '')" :options="modelOptions" name="step-model" @update:model-value="setOverride('model', $event)" />
+          </AdminField>
+          <AdminField label="Esforço" :error="error('config.effort')">
+            <AdminSelect :model-value="String(step.config.effort ?? '')" :options="effortOptions" name="step-effort" @update:model-value="setOverride('effort', $event)" />
+          </AdminField>
+        </div>
+        <p class="hint">Modelos menores custam menos; teste a qualidade antes de trocar o redator.</p>
+        <NuxtLink v-if="stepAgent" :to="`/admin/agentes/${stepAgent.id}`" target="_blank" rel="noopener" class="agent-link">Editar agente ↗</NuxtLink>
+      </div>
+
+      <div v-if="estimate" class="estimate" data-testid="step-estimate">
+        <strong>{{ stepCostLabel(estimate) }}</strong>
+        <span>por execução</span>
+        <span v-if="estimate.basis === 'default'" class="tag">estimativa padrão</span>
+        <span v-if="estimate.repeats.max > 1" class="note">até {{ estimate.repeats.max }} passagens</span>
+      </div>
+
       <div v-if="meta || isApproval" class="config">
         <p class="section-title">Configuração</p>
         <div class="grid">
@@ -213,6 +262,9 @@ const boolValue = (index: number) => (props.step.transitions[index]?.when?.value
               :model-value="String(step.config[field.name] ?? field.default ?? '')"
               @update:model-value="setConfig(field.name, $event)"
             />
+          </AdminField>
+          <AdminField v-if="isImage" label="Qualidade" :error="error('config.quality')">
+            <AdminSelect :model-value="String(step.config.quality ?? 'medium')" :options="IMAGE_QUALITY_OPTIONS" name="step-quality" @update:model-value="setConfig('quality', $event ?? 'medium')" />
           </AdminField>
           <AdminField v-if="!isApproval && !hasMaxVisitsField" label="Limite de voltas" :hint="MAX_VISITS_HINT" :error="error('config.max_visits')">
             <AdminInput
@@ -290,6 +342,11 @@ details[open] summary { margin-bottom: 10px; }
 .section-title { font-size: 13px; font-weight: 700; color: var(--ink); }
 .config { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.agent-link { justify-self: start; font-size: 13px; font-weight: 600; color: var(--forest); text-decoration: underline; }
+.estimate { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 10px 12px; border-radius: 8px; background: var(--mint); color: var(--forest); font-size: 13px; }
+.estimate strong { font-size: 15px; }
+.tag { padding: 1px 8px; border-radius: 999px; background: var(--white); font-size: 12px; font-weight: 600; }
+.note { color: var(--muted); }
 .timeout-field { display: grid; gap: 8px; min-width: 0; }
 .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); cursor: pointer; }
 .check input { width: 16px; height: 16px; accent-color: var(--forest); }

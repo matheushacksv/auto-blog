@@ -1,20 +1,26 @@
 import logging
 import random
 import re
+from collections import Counter
 from datetime import datetime
+from decimal import Decimal
+from statistics import mean
 
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.utils import timezone
 from pydantic_core import PydanticCustomError
 
 from apps.agents import breaker
+from apps.agents.catalog import PROVIDERS
 from apps.agents.models import GenerationJob, WritingAgent
 from apps.agents.schemas import _clean_cron
 from apps.agents.scheduling import scheduled_next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, _resolve_category
+from apps.agents.writer import MAX_SEARCHES
 from apps.articles.models import Article, Category
 from apps.credentials.services import get_api_key
+from apps.dashboard.usage import WEB_SEARCH_USD, estimate_cost
 from apps.notifications.services import resolve
 from apps.personas.models import Persona
 from apps.personas.services import compatible_personas, validate_persona
@@ -85,6 +91,8 @@ def workflow_problems(workflow):
 
 
 def _valid_config(value, spec):
+    if spec in catalog.AGENT_FIELDS and value in (None, ""):
+        return True
     if spec["type"] == "int":
         if value is None:
             return spec.get("nullable", False)
@@ -129,6 +137,12 @@ def _validate_steps(steps, *, check_agents=True):
             key not in specs or not _valid_config(value, specs[key]) for key, value in config.items()
         ):
             raise InvalidData("invalid step config", code="invalid_step_config", field=f"{prefix}.config")
+        if check_agents and needs_agent and (model := config.get("model")):
+            if model not in PROVIDERS[agents[agent_id].provider]["models"]:
+                raise ServiceError(
+                    "O modelo escolhido não está disponível para o provedor do agente.",
+                    code="invalid_step_model", field=f"{prefix}.config.model",
+                )
         validate_transitions(step["transitions"], keys, f"{prefix}.transitions")
 
 
@@ -354,6 +368,107 @@ def run_category_id(run):
 
 
 # ---------- Simulação ----------
+
+
+_DEFAULT_TOKENS = {
+    StepKind.RESEARCH: (8_000, 4_000),
+    StepKind.DRAFT: (16_000, 9_000),
+    StepKind.REWRITE: (18_000, 7_000),
+    StepKind.REVIEW: (16_000, 5_000),
+    StepKind.IMAGE: (100, 1_500),
+}
+
+
+def _token_average(kind, web):
+    history = WorkflowStepRun.objects.filter(kind=kind, status=WorkflowStepRun.Status.SUCCEEDED)
+    if kind == StepKind.RESEARCH:
+        # Older attempts lack the search flag. Match the workflow step by key for those records.
+        legacy = WorkflowStep.objects.filter(
+            workflow_id=OuterRef("run__workflow_id"), key=OuterRef("step_key"), agent__use_web_search=web,
+        )
+        history = history.filter(Q(output__use_web_search=web) | (Q(output__use_web_search__isnull=True) & Exists(legacy)))
+    rows = list(history.order_by("-finished_at", "-pk").values_list("input_tokens", "output_tokens")[:20])
+    if not rows:
+        inputs, outputs = (120_000, 12_000) if web else _DEFAULT_TOKENS[kind]
+        return inputs, outputs, 0
+    inputs, outputs = zip(*rows)
+    return round(mean(inputs)), round(mean(outputs)), len(rows)
+
+
+def _estimate_visits(steps, mode):
+    from apps.workflows.schemas import SimulationScenario
+    from apps.workflows.simulation import DEFAULT_MAX_VISITS, simulate
+
+    high = simulate(steps, mode, SimulationScenario(review_scores=[100]))
+    if not high["path"]:
+        problem = high["problems"][0]
+        raise InvalidData(problem["message"], code=problem["code"], field="steps")
+    # Allow the first review plus one review per rewrite, respecting explicit review limits.
+    rewrites = sum(
+        step["config"].get("max_visits", DEFAULT_MAX_VISITS) for step in steps if step["kind"] == StepKind.REWRITE
+    )
+    low = simulate(
+        steps, mode, SimulationScenario(review_scores=[0]), default_review_visits=max(DEFAULT_MAX_VISITS, rewrites + 1),
+    )
+    return [Counter(item["step_key"] for item in result["path"]) for result in (high, low)]
+
+
+def estimate_workflow_service(user, steps, mode):
+    ensure_staff(user)
+    minimum, maximum = _estimate_visits(steps, mode)
+    agents = WritingAgent.objects.in_bulk({step["agent_id"] for step in steps if step.get("agent_id")})
+    averages, estimates, notes = {}, [], []
+    total_min = total_max = Decimal(0)
+    for step in steps:
+        kind, key, config = step["kind"], step["key"], step["config"]
+        agent = agents.get(step.get("agent_id")) if catalog.KINDS[kind][1] else None
+        web = bool(kind == StepKind.RESEARCH and agent and agent.use_web_search)
+        model = config.get("model") or (agent.model if agent else None)
+        effort = config.get("effort") or (agent.effort if agent else None)
+        if kind == StepKind.IMAGE:
+            model = config.get("model", "gpt-image-2")
+        inputs = outputs = samples = 0
+        cost = Decimal(0)
+        if kind in _DEFAULT_TOKENS:
+            if (kind, web) not in averages:
+                averages[kind, web] = _token_average(kind, web)
+            inputs, outputs, samples = averages[kind, web]
+            cost = estimate_cost(model, inputs, outputs, image=kind == StepKind.IMAGE) if model else None
+            if web:
+                searches = MAX_SEARCHES * WEB_SEARCH_USD
+                price = f"{searches:.2f}".replace(".", ",")
+                notes.append(f"A pesquisa inclui até {MAX_SEARCHES} buscas na web (US$ {price}).")
+                if cost is not None:
+                    cost += searches
+            if cost is None:
+                notes.append(f"Sem preço disponível para o modelo {model or 'não definido'} na etapa «{step['name']}».")
+        if cost is not None:
+            total_min += cost * minimum[key]
+            total_max += cost * maximum[key]
+        estimates.append({
+            "key": key, "kind": kind, "model": model, "effort": effort,
+            "input_tokens": inputs, "output_tokens": outputs, "usd": f"{cost:.2f}" if cost is not None else None,
+            "basis": "history" if samples else "default", "samples": samples,
+            "repeats": {"min": minimum[key], "max": maximum[key]},
+        })
+    return {
+        "steps": estimates, "total_min_usd": f"{total_min:.2f}", "total_max_usd": f"{total_max:.2f}",
+        "notes": list(dict.fromkeys(notes)),
+    }
+
+
+def recorded_cost(record):
+    if not (record.input_tokens or record.output_tokens):
+        return None
+    cost = estimate_cost(
+        record.model_used, record.input_tokens, record.output_tokens, image=getattr(record, "kind", None) == StepKind.IMAGE,
+    )
+    return format(cost, "f") if cost is not None else None
+
+
+def run_cost(steps):
+    costs = [Decimal(cost) for step in steps if (cost := recorded_cost(step)) is not None]
+    return format(sum(costs), "f") if costs else None
 
 
 def simulate_workflow_service(user, steps, mode, scenario):

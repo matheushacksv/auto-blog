@@ -30,6 +30,10 @@ TEXT_RATES = {
 }
 
 
+IMAGE_RATES = {"gpt-image-2": {"input": "5", "output": "30"}}
+WEB_SEARCH_USD = Decimal("0.01")
+
+
 class UsageFilters(Schema):
     start: date | None = None
     end: date | None = None
@@ -47,10 +51,16 @@ def _provider(model, image):
 
 
 def _estimate(model, image, input_tokens, output_tokens):
-    if image:
-        return None
+    return estimate_cost(model, input_tokens, output_tokens, image)
+
+
+def estimate_cost(model: str, input_tokens: int, output_tokens: int, image: bool = False) -> Decimal | None:
     base = re.sub(r"-(?:\d{4}-\d{2}-\d{2}|\d{8})$", "", model)
-    rates = TEXT_RATES.get(base)
+    if image:
+        prices = IMAGE_RATES.get(base)
+        rates = (prices["input"], prices["output"]) if prices else None
+    else:
+        rates = TEXT_RATES.get(base)
     if rates is None:
         return None
     return (input_tokens * Decimal(rates[0]) + output_tokens * Decimal(rates[1])) / 1_000_000

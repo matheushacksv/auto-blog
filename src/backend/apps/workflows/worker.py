@@ -432,10 +432,15 @@ def execute_cover_job(run):
             locked.input_tokens += result.input_tokens
             locked.output_tokens += result.output_tokens
             fields.extend(["input_tokens", "output_tokens"])
-            attempt = locked.steps.filter(kind=StepKind.IMAGE).order_by("-started_at", "-pk").first()
-            if attempt:
-                attempt.output.update(cover_image_url=media.url, media_id=media.pk)
-                attempt.save(update_fields=["output"])
+            # A regeneration is a separate billable request, even on flows without an image step.
+            locked.steps.create(
+                step_key=step.get("key", "cover"), step_name="Regerar capa", kind=StepKind.IMAGE,
+                iteration=locked.steps.filter(kind=StepKind.IMAGE).count() + 1,
+                status=WorkflowStepRun.Status.SUCCEEDED, summary="Capa regerada",
+                output={"cover_image_url": media.url, "media_id": media.pk},
+                model_used=result.model_used, input_tokens=result.input_tokens, output_tokens=result.output_tokens,
+                started_at=datetime.fromisoformat(job["started_at"]), finished_at=timezone.now(),
+            )
         _finish_cover_job(current, timezone.now(), error)
         locked.save(update_fields=fields)
 

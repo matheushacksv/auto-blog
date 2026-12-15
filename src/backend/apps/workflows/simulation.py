@@ -248,7 +248,7 @@ def _warnings(steps, agents, mode, limit_steps):
     return warnings
 
 
-def simulate(steps, mode, scenario):
+def simulate(steps, mode, scenario, *, default_review_visits=DEFAULT_MAX_VISITS):
     """Simula `steps` (dicts no formato do editor) com `scenario`. Não grava nada e não chama LLM."""
     steps = [
         {
@@ -261,6 +261,10 @@ def simulate(steps, mode, scenario):
         _validate_steps(steps, check_agents=False)
     except InvalidData as exc:
         return _invalid([_structural_problem(exc, steps)])
+
+    for step in steps:
+        if step["kind"] == StepKind.REVIEW:
+            step["config"] = {"max_visits": default_review_visits, **step["config"]}
 
     agents = WritingAgent.objects.in_bulk({step["agent_id"] for step in steps if step["agent_id"] is not None})
     problems = step_problems(steps)

@@ -94,7 +94,10 @@ def generate_image(request: StepRequest, *, reviewer_prompt: str | None = None) 
         prompt = f"{prompt.rstrip()}\nInstruções do revisor: {reviewer_prompt}"
     try:
         with OpenAI(api_key=request.api_key, max_retries=0, timeout=120) as client:
-            response = client.images.generate(model=model, prompt=prompt, size=config.get("size", "1536x1024"))
+            response = client.images.generate(
+                model=model, prompt=prompt, size=config.get("size", "1536x1024"),
+                quality=config.get("quality", "medium"),
+            )
     except APIConnectionError as exc:
         raise TransientWriterError("falha temporária de conexão com a API de imagens") from exc
     except APIStatusError as exc:
@@ -123,7 +126,8 @@ class AgnoStepRunner:
         experience = request.experience or context.get("experience", [])
         brief = WritingBrief(
             agent_name=agent.name, instructions=f"{agent.instructions}\n\n{request.instructions}",
-            language=agent.language, provider=agent.provider, model=agent.model, effort=agent.effort,
+            language=agent.language, provider=agent.provider, model=request.config.get("model") or agent.model,
+            effort=request.config.get("effort") or agent.effort,
             api_key=request.api_key, topic=request.topic, use_web_search=agent.use_web_search,
             target_words=request.config.get("target_words", agent.target_words), avoid_titles=request.avoid_titles,
             internal_links=request.internal_links, topic_opportunities=request.topic_opportunities,
@@ -205,11 +209,12 @@ class AgnoStepRunner:
         parsed = _parse_output(schema, run.content).model_dump()
         if request.kind == StepKind.RESEARCH:
             parsed["sources"] = sources
+            parsed["use_web_search"] = agent.use_web_search
         if request.kind == StepKind.REVIEW:
             parsed["approved"] = parsed["score"] >= request.config.get("threshold", 80)
         runs = [*prior_runs, run]
         return StepResult(
             {key: parsed} if key else parsed, summary,
             input_tokens=sum(count_input_tokens(item, agent.provider) for item in runs),
-            output_tokens=sum(_metric(item, "output_tokens") for item in runs), model_used=run.model or agent.model,
+            output_tokens=sum(_metric(item, "output_tokens") for item in runs), model_used=run.model or brief.model,
         )

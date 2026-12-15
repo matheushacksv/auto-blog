@@ -5,7 +5,7 @@ import { formatDuration } from '~/utils/agents'
 import { refreshReasonLabel } from '~/utils/search-console'
 import {
   canCancelWorkflowRun, canRetryWorkflowRun, defaultRunStepKey, describeWorkflowError, groupStepRuns,
-  isWorkflowRunActive, OUTCOME_LABEL, pollDelay,
+  isWorkflowRunActive, OUTCOME_LABEL, pollDelay, runCostLabel,
 } from '~/utils/workflows'
 
 definePageMeta({ layout: 'admin' })
@@ -147,6 +147,7 @@ async function runAction() {
         <AdminStatusBadge :status="run.status" />
         <span v-if="run.outcome" class="outcome">{{ OUTCOME_LABEL[run.outcome] ?? run.outcome }}</span>
         <span v-if="run.final_score !== null && run.final_score !== undefined" class="outcome">nota final {{ run.final_score }}</span>
+        <span v-if="run.cost_usd != null" class="outcome cost" data-testid="run-cost">{{ runCostLabel(run.cost_usd, run.cost_partial) }}</span>
         <span v-if="polling" class="live" role="status"><span class="pulse" aria-hidden="true" /> Atualizando automaticamente</span>
         <NuxtLink v-if="run.status === 'waiting'" :to="`/admin/revisao?run=${run.id}`" class="btn btn-sm review-now"><AppIcon name="user-check" :size="14" /> Revisar agora</NuxtLink>
         <NuxtLink v-if="run.article" :to="`/admin/artigos/${run.article.slug}`" class="article-link"><AppIcon name="file-text" :size="15" /> {{ run.article.title }}</NuxtLink>
@@ -233,6 +234,7 @@ async function runAction() {
 <style scoped>
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
 .outcome { padding: 3px 10px; border-radius: 999px; background: #eceeea; color: #4a524c; font-size: 12px; font-weight: 650; }
+.cost { background: var(--mint); color: var(--forest); }
 .live { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .pulse { width: 8px; height: 8px; border-radius: 50%; background: #2e9e5b; animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }

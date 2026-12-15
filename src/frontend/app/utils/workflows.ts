@@ -8,7 +8,11 @@ import type {
   WorkflowCondition,
   WorkflowConfig,
   WorkflowConfigField,
+  ImageQuality,
+  WorkflowStepEstimate,
   WorkflowDetail,
+  WorkflowEffort,
+  WorkflowEstimate,
   WorkflowInput,
   WorkflowKind,
   WorkflowMode,
@@ -727,3 +731,85 @@ export function highlightFromPath(path: SimulationPathItem[]): DiagramHighlight 
 }
 
 export const visitsLabel = (visits: number[] | undefined) => (visits ?? []).join(',')
+
+// ---------- Custo ----------
+
+/** "US$ 0,42"; abaixo de 1 centavo mostra 4 casas ("US$ 0,0042"). Sem valor: "-". */
+export function formatUsd(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === '') return '-'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '-'
+  const digits = n > 0 && n < 0.01 ? 4 : 2
+  return `US$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+}
+
+/** "US$ 0,42 – 0,71"; mínimo e máximo iguais viram um valor só. */
+export function formatUsdRange(min: string | number | null | undefined, max: string | number | null | undefined): string {
+  const lo = formatUsd(min)
+  const hi = formatUsd(max)
+  if (lo === '-' || hi === '-') return lo === '-' ? hi : lo
+  if (lo === hi) return lo
+  return `${lo} – ${hi.replace('US$ ', '')}`
+}
+
+/** Preço em USD por 1M de tokens (entrada / saída). Espelha `TEXT_RATES` do backend, só para o seletor. */
+export const MODEL_PRICES: Record<string, [string, string]> = {
+  'claude-opus-5-5': ['4', '20'],
+  'claude-sonnet-5-5': ['2', '10'],
+  'claude-haiku-5-5': ['0,10', '0,50'],
+  'claude-opus-4-6': ['5', '25'],
+  'claude-sonnet-4-6': ['3', '15'],
+  'claude-haiku-4-5': ['1', '5'],
+  'gpt-5.4': ['2,50', '15'],
+  'gpt-5.4-mini': ['0,75', '4,50'],
+  'gpt-5.4-nano': ['0,20', '1,25'],
+  'gpt-image-2': ['5', '30'],
+}
+
+const CLAUDE_ID = /^claude-(opus|sonnet|haiku)-(\d+)-(\d+)$/
+
+/** "claude-sonnet-5-5" -> "Claude Sonnet 5.5"; ids desconhecidos voltam como estão. */
+export function modelLabel(model: string): string {
+  const m = CLAUDE_ID.exec(model)
+  if (!m) return model
+  return `Claude ${m[1]![0]!.toUpperCase()}${m[1]!.slice(1)} ${m[2]}.${m[3]}`
+}
+
+/** "US$ 2 / US$ 10 por 1M"; vazio quando o preço é desconhecido. */
+export function modelPriceLabel(model: string): string {
+  const price = MODEL_PRICES[model]
+  return price ? `US$ ${price[0]} / US$ ${price[1]} por 1M` : ''
+}
+
+export const STEP_EFFORT_OPTIONS: { value: WorkflowEffort; label: string }[] = [
+  { value: 'low', label: 'Baixo' },
+  { value: 'medium', label: 'Médio' },
+  { value: 'high', label: 'Alto' },
+  { value: 'xhigh', label: 'Muito alto' },
+]
+export const effortLabel = (effort: string | null | undefined): string =>
+  STEP_EFFORT_OPTIONS.find((o) => o.value === effort)?.label ?? effort ?? ''
+
+export const IMAGE_QUALITY_OPTIONS: { value: ImageQuality; label: string }[] = [
+  { value: 'low', label: 'Baixa' },
+  { value: 'medium', label: 'Média (padrão)' },
+  { value: 'high', label: 'Alta' },
+  { value: 'auto', label: 'Automática' },
+]
+
+/** Etapas em que o modelo e o esforço do agente podem ser trocados. */
+export const MODEL_OVERRIDE_KINDS: WorkflowKind[] = ['research', 'draft', 'rewrite', 'review']
+/** Campos que o painel desenha à parte (não entram no laço genérico de `config_fields`). */
+export const CUSTOM_CONFIG_FIELDS = ['model', 'effort', 'quality']
+
+export const estimateByKey = (estimate: WorkflowEstimate | null): Record<string, WorkflowStepEstimate> =>
+  Object.fromEntries((estimate?.steps ?? []).map((s) => [s.key, s]))
+
+/** "≈ US$ 0,12", ou "sem preço" quando o modelo é desconhecido. */
+export const stepCostLabel = (e: Pick<WorkflowStepEstimate, 'usd'>): string => (e.usd === null ? 'sem preço' : `≈ ${formatUsd(e.usd)}`)
+
+/** Custo real de uma execução: "US$ 0,58" ou "US$ 0,58 (parcial)". */
+export function runCostLabel(cost: string | number | null | undefined, partial?: boolean): string {
+  const base = formatUsd(cost)
+  return base !== '-' && partial ? `${base} (parcial)` : base
+}

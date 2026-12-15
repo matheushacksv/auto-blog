@@ -6,10 +6,10 @@
  * `stepRuns` é informado (tela de execução).
  */
 import type { Agent } from '~~/shared/types/agents'
-import type { WorkflowStepKind, WorkflowStepRun } from '~~/shared/types/workflows'
+import type { WorkflowStepEstimate, WorkflowStepKind, WorkflowStepRun } from '~~/shared/types/workflows'
 import {
   agentSummary, configSummary, diagramStepStatus, flowBranches, kindIcon,
-  edgeId, latestStepRun, STEP_STATUS_LABEL, visitsLabel, type DiagramHighlight, type DiagramStep,
+  edgeId, latestStepRun, stepCostLabel, STEP_STATUS_LABEL, visitsLabel, type DiagramHighlight, type DiagramStep,
 } from '~/utils/workflows'
 
 const props = withDefaults(
@@ -28,8 +28,10 @@ const props = withDefaults(
     problems?: Record<string, string>
     /** Resultado de simulação: etapas visitadas e setas percorridas; o resto esmaece. */
     highlight?: DiagramHighlight | null
+    /** Custo estimado por `key` da etapa (editor). */
+    estimates?: Record<string, WorkflowStepEstimate>
   }>(),
-  { mode: 'edit', kinds: () => [], agents: () => [], selectedKey: null, currentStep: null, runStatus: '', stepRuns: () => ({}), errors: () => ({}), problems: () => ({}), highlight: null },
+  { mode: 'edit', kinds: () => [], agents: () => [], selectedKey: null, currentStep: null, runStatus: '', stepRuns: () => ({}), errors: () => ({}), problems: () => ({}), highlight: null, estimates: () => ({}) },
 )
 
 const emit = defineEmits<{
@@ -155,7 +157,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
           :data-key="step.key"
           :data-status="statusOf(step) || undefined"
           :aria-pressed="selectedKey === step.key"
-          :aria-label="`Etapa ${i + 1}: ${step.name}, ${agentLine(step)} ${STEP_STATUS_LABEL[statusOf(step)] ?? ''}`"
+          :aria-label="`Etapa ${i + 1}: ${step.name}, ${agentLine(step)} ${STEP_STATUS_LABEL[statusOf(step)] ?? ''}${estimates[step.key] ? `, custo ${stepCostLabel(estimates[step.key]!)}` : ''}`"
           :title="[step.name, step.key, summary(step)].filter(Boolean).join(' · ')"
           @click="emit('select', step.key)"
         >
@@ -164,6 +166,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
           <span class="body">
             <strong class="name">{{ step.name || 'Etapa sem nome' }}</strong>
             <span class="meta">{{ agentLine(step) }}<template v-if="step.kind === 'approval' && summary(step)"> · {{ summary(step) }}</template><b v-if="iterations(step) > 1"> · {{ iterations(step) }} voltas</b></span>
+            <span v-if="estimates[step.key]" class="cost" :title="estimates[step.key]!.basis === 'default' ? 'Estimativa padrão: ainda sem histórico' : 'Média das últimas execuções'">{{ stepCostLabel(estimates[step.key]!) }}</span>
           </span>
           <AdminStatusBadge v-if="statusOf(step)" :status="statusOf(step)" :label="STEP_STATUS_LABEL[statusOf(step)]" />
           <AppIcon v-else name="chevron-right" :size="16" />
@@ -250,6 +253,7 @@ const isProblem = (step: DiagramStep) => !!props.problems[step.key]
 .body { flex: 1; min-width: 0; display: grid; line-height: 1.35; overflow-wrap: anywhere; }
 .name { font-size: 14px; color: var(--ink); }
 .meta { font-size: 12px; }
+.cost { justify-self: start; margin-top: 2px; padding: 0 8px; border-radius: 999px; background: var(--mint); color: var(--forest); font-size: 12px; font-weight: 650; }
 .branches { display: grid; border-top: 1px solid var(--line); }
 .branch { display: flex; align-items: center; gap: 8px; background: #edf7ef; color: var(--forest); padding: 7px 14px; border: 0; text-align: left; overflow-wrap: anywhere; line-height: 1.35; font-family: inherit; font-size: 12px; font-weight: 600; }
 .branch:last-child { border-radius: 0 0 11px 11px; }

@@ -3,6 +3,7 @@ import type { AdminPage, JobStatus } from '~~/shared/types/admin'
 import type { Agent, Execution, Job } from '~~/shared/types/agents'
 import type { AdminColumn } from '~/components/admin/AdminDataTable.vue'
 import { formatDateTime } from '~/utils/admin'
+import { formatUsd } from '~/utils/workflows'
 import { canCancelJob, canRetryJob, formatDuration, isExecutionActive, isJobActive, sourcePath, TRIGGER_LABEL } from '~/utils/agents'
 
 definePageMeta({ layout: 'admin' })
@@ -161,6 +162,7 @@ const columns: AdminColumn[] = [
   { key: 'topic', label: 'Tema' },
   { key: 'status', label: 'Status' },
   { key: 'tokens', label: 'Tokens (entrada / saída)', align: 'right' },
+  { key: 'cost', label: 'Custo', align: 'right' },
   { key: 'duration', label: 'Duração' },
   { key: 'article', label: 'Artigo' },
 ]
@@ -214,6 +216,7 @@ const fmt = (n: number | null, j?: Pick<Job, 'started_at'>) => (n === null || (n
             <AdminStatusBadge :status="row.status" />
             <small v-if="row.type === 'workflow' && row.current_step && (row.status === 'running' || row.status === 'waiting')" class="sub" data-testid="step">Etapa: {{ row.current_step }}</small>
           </template>
+          <template #cell-cost="{ row }"><span class="num">{{ row.cost_usd ? formatUsd(row.cost_usd) : '-' }}</span></template>
           <template #cell-tokens="{ row }"><span class="num">{{ fmt(row.input_tokens, row) }} / {{ fmt(row.output_tokens, row) }}</span></template>
           <template #cell-duration="{ row }">{{ formatDuration(row.started_at, row.finished_at) || '-' }}</template>
           <template #cell-article="{ row }">

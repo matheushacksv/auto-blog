@@ -5,13 +5,13 @@
  * erros 422 (`steps.N.*`) vão para o cartão certo e `problems` do backend
  * aparecem no topo e na etapa afetada.
  */
-import type { Agent, AgentCategory } from '~~/shared/types/agents'
+import type { Agent, AgentCategory, ProviderCatalog } from '~~/shared/types/agents'
 import type { Persona } from '~~/shared/types/personas'
 import type {
-  WorkflowDetail, WorkflowKind, WorkflowProblem, WorkflowStepKind, WorkflowTemplate,
+  WorkflowDetail, WorkflowEstimate, WorkflowKind, WorkflowProblem, WorkflowStepKind, WorkflowTemplate,
 } from '~~/shared/types/workflows'
 import {
-  buildWorkflowPayload, cloneStepForm, createStepForm, emptyWorkflowForm, kindIcon, kindNeedsAgent, KIND_META, KIND_ORDER,
+  buildWorkflowPayload, cloneStepForm, estimateByKey, formatUsdRange, createStepForm, emptyWorkflowForm, kindIcon, kindNeedsAgent, KIND_META, KIND_ORDER,
   mapWorkflowFieldErrors, problemsByStep, templateToForm, uniqueStepKey, validateWorkflowForm,
   workflowToForm, type WorkflowFormState, type WorkflowFormStep,
 } from '~/utils/workflows'
@@ -115,6 +115,16 @@ onMounted(async () => {
   }
 })
 
+// Provedores (modelos disponíveis por agente): sem o endpoint o seletor mostra só o modelo do agente.
+const providers = ref<ProviderCatalog[]>([])
+onMounted(async () => {
+  try {
+    providers.value = await api.get<ProviderCatalog[]>('/agents/providers')
+  } catch {
+    // Seção acessória.
+  }
+})
+
 const categoryOptions = computed(() => props.categories.map((c) => ({ value: c.id, label: c.name })))
 
 // ---------- Etapas ----------
@@ -197,6 +207,51 @@ function toggleSim() {
   if (!simOpen.value) highlight.value = null
   else nextTick(() => side.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
 }
+
+// ---------- Custo estimado ----------
+
+const ESTIMATE_DEBOUNCE_MS = 600
+const estimate = ref<WorkflowEstimate | null>(null)
+const estimateFailed = ref(false)
+const estimating = ref(false)
+const estimates = computed(() => estimateByKey(estimate.value))
+let estimateTimer: ReturnType<typeof setTimeout> | undefined
+let estimateSeq = 0
+
+async function runEstimate() {
+  const seq = ++estimateSeq
+  const body = buildWorkflowPayload(form)
+  if (!body.steps.length) {
+    estimate.value = null
+    estimateFailed.value = false
+    estimating.value = false
+    return
+  }
+  estimating.value = true
+  try {
+    const res = await api.post<WorkflowEstimate>('/workflows/estimate', { steps: body.steps, mode: body.mode })
+    if (seq !== estimateSeq) return
+    estimate.value = res
+    estimateFailed.value = false
+  } catch {
+    if (seq !== estimateSeq) return
+    estimate.value = null
+    estimateFailed.value = true
+  } finally {
+    if (seq === estimateSeq) estimating.value = false
+  }
+}
+function scheduleEstimate() {
+  clearTimeout(estimateTimer)
+  estimateTimer = setTimeout(runEstimate, ESTIMATE_DEBOUNCE_MS)
+}
+// Só as etapas e o tipo mudam o custo: o resto do formulário não dispara a chamada.
+watch(() => JSON.stringify([buildWorkflowPayload(form).steps, form.mode]), scheduleEstimate, { immediate: true })
+onBeforeUnmount(() => {
+  clearTimeout(estimateTimer)
+  estimateSeq++
+})
+const estimateLabel = computed(() => (estimate.value ? formatUsdRange(estimate.value.total_min_usd, estimate.value.total_max_usd) : ''))
 
 // ---------- Alterações não salvas ----------
 
@@ -319,6 +374,21 @@ const createdLabel = computed(() => {
       </ul>
     </section>
 
+    <section v-if="form.steps.length" class="cost-bar" aria-label="Custo estimado" data-testid="cost-bar">
+      <p v-if="estimateFailed" class="cost-main muted" role="status">Estimativa indisponível</p>
+      <template v-else-if="estimate">
+        <p class="cost-main" role="status" :aria-busy="estimating">
+          Custo estimado por artigo: <strong>{{ estimateLabel }}</strong>
+        </p>
+        <p class="cost-sub">Mínimo sem reescrita; máximo com todas as reescritas.</p>
+        <details v-if="estimate.notes.length" class="cost-notes">
+          <summary>Notas da estimativa</summary>
+          <ul><li v-for="(note, i) in estimate.notes" :key="i">{{ note }}</li></ul>
+        </details>
+      </template>
+      <p v-else class="cost-main muted" role="status">Calculando estimativa…</p>
+    </section>
+
     <div class="editor-layout">
       <section ref="map" class="map">
         <header class="steps-head">
@@ -341,6 +411,7 @@ const createdLabel = computed(() => {
           :errors="stepErrors"
           :problems="problemMap"
           :highlight="highlight"
+          :estimates="estimates"
           @select="selectStep"
           @add="openPicker"
           @move="moveStep"
@@ -357,6 +428,8 @@ const createdLabel = computed(() => {
                 :kinds="catalog"
                 :steps="form.steps"
                 :errors="stepErrors[index]"
+                :providers="providers"
+                :estimate="estimates[selectedStep.key] ?? null"
                 @update:step="updateSelected"
                 @close="selected = null"
               />
@@ -382,6 +455,8 @@ const createdLabel = computed(() => {
           :kinds="catalog"
           :steps="form.steps"
           :errors="stepErrors[selected ?? 0]"
+          :providers="providers"
+          :estimate="estimates[selectedStep.key] ?? null"
           @update:step="updateSelected"
           @close="selected = null"
         />
@@ -491,6 +566,14 @@ const createdLabel = computed(() => {
 </template>
 
 <style scoped>
+.cost-bar { display: grid; gap: 4px; min-width: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.cost-main { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.cost-main strong { font-size: 17px; color: var(--forest); }
+.cost-main.muted, .cost-sub { color: var(--muted); }
+.cost-sub { margin: 0; font-size: 12.5px; }
+.cost-notes { font-size: 13px; }
+.cost-notes summary { cursor: pointer; font-weight: 650; }
+.cost-notes ul { margin: 6px 0 0; padding-left: 18px; }
 .sim-wrap { margin-bottom: 14px; }
 .sim-wrap.drawer { position: fixed; inset: auto 0 0 0; z-index: 40; max-height: 80dvh; overflow: auto; margin: 0; padding: 8px; background: var(--white); box-shadow: 0 -8px 24px #19382033; border-radius: 16px 16px 0 0; }
 .wf-form { display: grid; gap: 20px; min-width: 0; }

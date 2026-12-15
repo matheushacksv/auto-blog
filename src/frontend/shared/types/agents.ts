@@ -132,6 +132,8 @@ export interface Execution {
   error: string
   input_tokens: number | null
   output_tokens: number | null
+  /** Custo em USD (string decimal) quando há tokens; ausente em backends antigos. */
+  cost_usd?: string | null
   scheduled_for: string | null
   started_at: string | null
   finished_at: string | null

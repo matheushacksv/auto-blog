@@ -1,3 +1,4 @@
+import { shrinkImageForUpload } from '~/utils/media'
 import type { AdminUser } from '~~/shared/types/admin'
 import { loginLocation } from '~/utils/admin'
 import { parseApiError } from '~/utils/admin-errors'
@@ -93,9 +94,11 @@ export function useAdminApi() {
     onProgress?: (percent: number) => void,
     opts: { path?: string; field?: string; fields?: Record<string, string> } = {},
   ): Promise<T> {
-    return new Promise<T>((resolve, reject) => {
+    // Imagens vão para /media: fotos grandes são reduzidas no navegador antes (ver shrinkImageForUpload).
+    const prepared = file instanceof File && (opts.path ?? '/media') === '/media' ? shrinkImageForUpload(file) : Promise.resolve(file)
+    return prepared.then((body) => new Promise<T>((resolve, reject) => {
       const form = new FormData()
-      form.append(opts.field ?? 'file', file)
+      form.append(opts.field ?? 'file', body)
       for (const [k, v] of Object.entries(opts.fields ?? {})) form.append(k, v)
       const xhr = new XMLHttpRequest()
       xhr.open('POST', `/admin-api${opts.path ?? '/media'}`)
@@ -113,7 +116,7 @@ export function useAdminApi() {
         else fail(xhr.status, body).catch(reject)
       }
       xhr.send(form)
-    })
+    }))
   }
 
   return {

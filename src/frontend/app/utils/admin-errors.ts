@@ -71,7 +71,7 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   comment_required: 'Escreva um comentário para pedir ajustes.',
   file_too_large: 'Arquivo grande demais.',
   invalid_image: 'O arquivo não é uma imagem válida (JPEG, PNG, WEBP ou GIF).',
-  image_too_large: 'As dimensões da imagem são grandes demais.',
+  image_too_large: 'Imagem grande demais (máx. 24 megapixels). Reduza e envie de novo.',
   invalid_service_account: 'O JSON informado não é uma service account válida. Confira o arquivo e tente novamente.',
   invalid_property: 'Propriedade inválida. Use sc-domain:seu-dominio.com.br ou a URL completa do site.',
   search_console_forbidden: 'O Search Console recusou o acesso. Adicione o client_email como usuário da propriedade com permissão Restrita e tente novamente.',

@@ -17,8 +17,9 @@ from core.permissions import ensure_staff
 ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP", "GIF"}
 OUTPUT_CONTENT_TYPE = "image/webp"
 WEBP_QUALITY = 82
-# Teto de pixels decodificados (~64 MP): um PNG pequeno pode expandir para gigabytes de RAM.
-MAX_PIXELS = 64_000_000
+# Teto de pixels decodificados (24 MP): decodificar ocupa ~16 MB por megapixel, e o container da API tem
+# 768 MB para 2 workers. Uma foto de 31 MP derrubou o worker (OOM). O painel reduz no navegador antes.
+MAX_PIXELS = 24_000_000
 
 
 def _max_bytes() -> int:

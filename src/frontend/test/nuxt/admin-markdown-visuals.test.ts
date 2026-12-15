@@ -16,4 +16,12 @@ describe('AdminMarkdownEditor: visuais', () => {
     await w.find('button[aria-label="Inserir destaque"]').trigger('click')
     expect(w.emitted('update:modelValue')!.at(-1)![0]).toContain('> [!DICA]')
   })
+
+  it('avisa a troca entre Escrever e Pré-visualizar', async () => {
+    const w = await mountSuspended(AdminMarkdownEditor, { props: { modelValue: 'Texto.' } })
+    const [write, preview] = w.findAll('[role="tab"]')
+    await preview!.trigger('click')
+    await write!.trigger('click')
+    expect(w.emitted('tab-change')).toEqual([['preview'], ['write']])
+  })
 })

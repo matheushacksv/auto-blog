@@ -18,7 +18,7 @@ const props = withDefaults(
   defineProps<{ modelValue: string; rows?: number; id?: string; invalid?: boolean; preview?: boolean; tall?: boolean }>(),
   { rows: 22, preview: true },
 )
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; 'tab-change': [tab: 'write' | 'preview'] }>()
 
 const api = useAdminApi()
 const toast = useToast()
@@ -26,6 +26,7 @@ const { aria } = useAdminField(props)
 const area = ref<HTMLTextAreaElement>()
 const file = ref<HTMLInputElement>()
 const tab = ref<'write' | 'preview'>('write')
+watch(tab, t => emit('tab-change', t))
 const showPreviewTab = computed(() => props.preview)
 const uploading = ref(false)
 const tabId = useId()

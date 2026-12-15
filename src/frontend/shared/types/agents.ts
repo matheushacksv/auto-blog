@@ -54,6 +54,10 @@ export interface Agent {
   publish_mode: PublishMode
   cron_expression: string
   next_run_at: string | null
+  /** Disjuntor: falhas definitivas seguidas e, se armou, quando e por quê. */
+  consecutive_failures?: number
+  paused_at?: string | null
+  paused_reason?: string
   is_active: boolean
   category: AgentCategory | null
   /** Informativo: o agente é da equipe, não de um usuário. */

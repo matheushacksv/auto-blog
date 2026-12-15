@@ -8,11 +8,12 @@ from django.db.models import Q, QuerySet
 from django.utils import timezone
 from pydantic import ValidationError
 
+from apps.agents import breaker
 from apps.agents.catalog import catalog, default_model, is_valid_model
 from apps.agents.experience import experience_material
 from apps.agents.knowledge import apply_documents, prepare_documents, retrieve
 from apps.agents.models import GenerationJob, MaintenanceRun, WritingAgent
-from apps.agents.scheduling import next_run
+from apps.agents.scheduling import next_run, scheduled_next_run
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop
 from apps.agents.writer import ArticleWriter, WriterError, WriterResult, WritingBrief, get_writer
@@ -21,6 +22,7 @@ from apps.articles.models import Article, Category
 from apps.articles.schemas import ArticleIn
 from apps.articles.services import create_article_service, internal_link_candidates
 from apps.credentials.services import get_api_key, has_credential
+from apps.notifications.services import clean_notifications
 from apps.search_console.analytics import topic_opportunities
 from core.exceptions import Conflict, InvalidData, NotFound, ServiceError
 from core.permissions import ensure_staff
@@ -43,8 +45,11 @@ def list_agents_service(user) -> QuerySet[WritingAgent]:
     return _agents_for(user).prefetch_related("documents")
 
 
-def get_agent_service(user, agent_id: int) -> WritingAgent:
-    agent = _agents_for(user).filter(pk=agent_id).first()
+def get_agent_service(user, agent_id: int, *, lock=False) -> WritingAgent:
+    agents = _agents_for(user)
+    if lock:
+        agents = agents.select_for_update(of=("self",))
+    agent = agents.filter(pk=agent_id).first()
     if agent is None:
         raise NotFound("agent not found", code="agent_not_found")
     return agent
@@ -57,10 +62,6 @@ def _resolve_category(category_id: int | None) -> Category | None:
     if category is None:
         raise InvalidData("category does not exist", code="category_not_found", field="category_id")
     return category
-
-
-def _refresh_next_run(agent: WritingAgent) -> None:
-    agent.next_run_at = next_run(agent.cron_expression) if agent.cron_expression and agent.is_active and not agent.flow_only else None
 
 
 def _save_agent(agent: WritingAgent) -> None:
@@ -76,13 +77,19 @@ def _save_agent(agent: WritingAgent) -> None:
 def create_agent_service(user, **data) -> WritingAgent:
     ensure_staff(user)
     agent = WritingAgent(created_by=user, category=_resolve_category(data.pop("category_id", None)), **data)
-    _refresh_next_run(agent)
+    agent.next_run_at = scheduled_next_run(agent)
     _save_agent(agent)
     return agent
 
 
+@transaction.atomic
+def resume_agent_service(user, agent_id):
+    return breaker.resume(get_agent_service(user, agent_id, lock=True))
+
+
+@transaction.atomic
 def update_agent_service(user, agent_id: int, /, **data) -> WritingAgent:
-    agent = get_agent_service(user, agent_id)
+    agent = get_agent_service(user, agent_id, lock=True)
     if "category_id" in data:
         agent.category = _resolve_category(data.pop("category_id"))
     for field, value in data.items():
@@ -100,7 +107,7 @@ def update_agent_service(user, agent_id: int, /, **data) -> WritingAgent:
             f"model '{agent.model}' is not a valid {agent.provider} model id", code="invalid_model", field="model"
         )
     if {"cron_expression", "is_active", "flow_only"} & data.keys():
-        _refresh_next_run(agent)
+        agent.next_run_at = scheduled_next_run(agent)
     _save_agent(agent)
     return agent
 
@@ -227,7 +234,7 @@ def enqueue_recurring_jobs(now: datetime | None = None) -> int:
     with transaction.atomic():
         due = (
             WritingAgent.objects.select_for_update(skip_locked=True)
-            .filter(is_active=True, flow_only=False, next_run_at__lte=now)
+            .filter(is_active=True, flow_only=False, paused_at__isnull=True, next_run_at__lte=now)
             .exclude(cron_expression="")
         )
         for agent in due:
@@ -252,6 +259,7 @@ def recover_stale_jobs(now: datetime | None = None) -> int:
         for job in stale:
             if job.attempts >= settings.AGENTS_JOB_MAX_ATTEMPTS:
                 job.status, job.finished_at = GenerationJob.Status.FAILED, now
+                breaker.record_failure(WritingAgent, job.agent_id, "worker_stopped")
             else:
                 job.status, job.scheduled_for = GenerationJob.Status.PENDING, now
             job.error = "worker stopped while the job was running"
@@ -341,18 +349,21 @@ def _save_generated_article(job: GenerationJob, result: WriterResult) -> Article
         origin="ai",
         published_at=job.publish_at if publish else None,
     )
-    article = create_article_service(generated_article_author(job.created_by, agent.created_by), **data.model_dump())
+    author = generated_article_author(job.created_by, agent.created_by)
+    article = create_article_service(author, version_source="ai_job", **data.model_dump())
     article.agent = agent
     article.sources = result.sources
     article.save(update_fields=["agent", "sources"])
     return article
 
 
-def _fail(job: GenerationJob, message: str) -> None:
+@transaction.atomic
+def _fail(job: GenerationJob, message: str, code="job_failed") -> None:
     job.status = GenerationJob.Status.FAILED
     job.error = message[:5000]
     job.finished_at = timezone.now()
     job.save()
+    breaker.record_failure(WritingAgent, job.agent_id, code)
 
 
 def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> GenerationJob:
@@ -360,7 +371,7 @@ def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> Gene
     try:
         brief = build_brief(job)
     except ServiceError as exc:  # ex.: removeram a API key depois de agendar
-        _fail(job, str(exc.detail))
+        _fail(job, str(exc.detail), exc.code or "job_failed")
         return job
     try:
         writer = writer or get_writer()
@@ -374,6 +385,7 @@ def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> Gene
             job.error = ""
             job.finished_at = timezone.now()
             job.save()
+            breaker.record_success(WritingAgent, job.agent_id)
     except WriterError as exc:
         if exc.retryable and job.attempts < settings.AGENTS_JOB_MAX_ATTEMPTS:
             job.status = GenerationJob.Status.PENDING
@@ -383,7 +395,8 @@ def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> Gene
         else:
             _fail(job, str(exc))
     except (ServiceError, ValidationError) as exc:
-        _fail(job, f"could not save generated article: {exc}")
+        code = getattr(exc, "code", None) or "job_failed"
+        _fail(job, f"could not save generated article: {exc}", code)
     except Exception as exc:  # noqa: BLE001 - o worker precisa sobreviver a qualquer erro
         logger.exception("job %s crashed", job.pk)
         _fail(job, f"unexpected error: {exc!r}")
@@ -403,6 +416,7 @@ def run_daily_maintenance(now: datetime | None = None) -> int:
     state = MaintenanceRun.objects.select_for_update().filter(name=MAINTENANCE_NAME).first()
     if state is not None and now - state.last_run_at < MAINTENANCE_INTERVAL:
         return 0
+    clean_notifications(now)
     deleted, _ = OutstandingToken.objects.filter(expires_at__lte=now).delete()
     if state is None:
         MaintenanceRun.objects.create(name=MAINTENANCE_NAME, last_run_at=now)

@@ -62,6 +62,8 @@ function onCreated(job: Job) {
     <p v-else-if="!data" class="muted">Carregando…</p>
 
     <template v-else>
+      <AdminBreakerBanner kind="agents" :id="data.agent.id" :item="data.agent" label="o agente" @resumed="refresh()" />
+      <AdminBreakerBadge v-if="!data.agent.paused_at" :item="data.agent" class="recent" />
       <p v-if="created" class="notice ok" role="status">
         Execução #{{ created.id }} criada.
         <NuxtLink :to="`/admin/execucoes?job=${created.id}`">Ver execução</NuxtLink>
@@ -98,5 +100,6 @@ function onCreated(job: Job) {
 .notice.ok { background: #e1f3e6; border-color: #b7dcc2; color: #17653a; }
 .notice.ok a { font-weight: 700; text-decoration: underline; }
 .more { font-size: 13px; font-weight: 600; color: var(--forest); }
+.recent { margin-bottom: 12px; }
 .muted { color: var(--muted); }
 </style>

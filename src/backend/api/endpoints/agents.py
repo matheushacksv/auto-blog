@@ -78,3 +78,8 @@ def cancel_job_endpoint(request, job_id: int):
 @router.post("/jobs/{job_id}/retry", response=JobOut)
 def retry_job_endpoint(request, job_id: int):
     return services.retry_job_service(request.auth, job_id)
+
+
+@router.post("/agents/{agent_id}/resume", response=AgentOut)
+def resume_agent(request, agent_id: int):
+    return services.resume_agent_service(request.auth, agent_id)

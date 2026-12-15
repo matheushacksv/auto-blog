@@ -1,9 +1,11 @@
+from typing import Literal
+
 from ninja import Query, Router, Status
 from ninja.pagination import paginate
 
 from api.auth import optional_auth
 from api.pagination import StaffPageSizePagination
-from apps.articles import services
+from apps.articles import services, versions
 from apps.articles.schemas import (
     AnalyzeIn,
     ArticleAnalysisOut,
@@ -12,6 +14,9 @@ from apps.articles.schemas import (
     ArticleListOut,
     ArticleOut,
     ArticlePatch,
+    VersionDiffOut,
+    VersionListOut,
+    VersionOut,
 )
 
 router = Router(tags=["Articles"])
@@ -53,3 +58,23 @@ def update_article_endpoint(request, slug: str, data: ArticlePatch):
 def delete_article_endpoint(request, slug: str):
     services.delete_article_service(request.auth, slug)
     return Status(204, None)
+
+
+@router.get("/{slug}/versions", response=list[VersionListOut])
+def list_versions(request, slug: str):
+    return versions.list_versions_service(request.auth, slug)
+
+
+@router.get("/{slug}/versions/{number}", response=VersionOut)
+def get_version(request, slug: str, number: int):
+    return versions.get_version_service(request.auth, slug, number)
+
+
+@router.get("/{slug}/versions/{number}/diff", response=VersionDiffOut, by_alias=True)
+def diff_version(request, slug: str, number: int, against: int | Literal["current"] = "current"):
+    return versions.diff_version_service(request.auth, slug, number, against)
+
+
+@router.post("/{slug}/versions/{number}/restore", response=ArticleOut)
+def restore_version(request, slug: str, number: int):
+    return versions.restore_version_service(request.auth, slug, number)

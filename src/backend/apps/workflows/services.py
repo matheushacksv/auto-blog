@@ -7,11 +7,13 @@ from django.db.models import Prefetch
 from django.utils import timezone
 from pydantic_core import PydanticCustomError
 
+from apps.agents import breaker
 from apps.agents.models import GenerationJob, WritingAgent
 from apps.agents.schemas import _clean_cron
-from apps.agents.scheduling import next_run
+from apps.agents.scheduling import scheduled_next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, _resolve_category
 from apps.articles.models import Article, Category
+from apps.notifications.services import resolve
 from apps.workflows import catalog
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStep, WorkflowStepRun
 from apps.workflows.transitions import validate_transitions
@@ -142,9 +144,7 @@ def _save_workflow(workflow, data):
         raise InvalidData("recurring workflows need at least one topic",
                           code="recurring_needs_topics", field="cron_expression")
     if {"cron_expression", "is_active"} & data.keys():
-        workflow.next_run_at = (
-            next_run(workflow.cron_expression) if workflow.is_active and workflow.cron_expression else None
-        )
+        workflow.next_run_at = scheduled_next_run(workflow)
     try:
         with transaction.atomic():
             workflow.save()
@@ -164,6 +164,12 @@ def _save_workflow(workflow, data):
 def create_workflow_service(user, **data):
     ensure_staff(user)
     return _save_workflow(Workflow(created_by=user), data)
+
+
+@transaction.atomic
+def resume_workflow_service(user, workflow_id):
+    breaker.resume(_locked_workflow(user, workflow_id))
+    return get_workflow_service(user, workflow_id)
 
 
 @transaction.atomic
@@ -227,6 +233,7 @@ def enqueue_run(workflow, *, trigger, scheduled_for, topic="", user=None, articl
         picked = pick_refresh_target(article_id)
         if picked is None:
             now = timezone.now()
+            breaker.record_success(Workflow, workflow.pk)
             return WorkflowRun.objects.create(
                 **fields, topic=topic, status=Status.SUCCEEDED, outcome=WorkflowRun.Outcome.NOTHING_TO_REFRESH,
                 started_at=now, finished_at=now,
@@ -357,7 +364,9 @@ def decide_approval_service(user, run_id, action, comment="", article=None):
     if article is not None:
         payload = article.model_dump() if hasattr(article, "model_dump") else dict(article)
         generated = normalize_generated_article(GeneratedArticle.model_validate(payload))
-        run.context["article"] = generated.model_dump()
+        if generated.model_dump() != run.context.get("article"):
+            run.context["approval_editor_id"] = user.pk
+            run.context["article"] = generated.model_dump()
 
     now = timezone.now()
     decision = action
@@ -526,7 +535,8 @@ def apply_refresh_service(user, run_id):
     from apps.workflows.refresh import apply_refresh
 
     run = _pending_refresh_run(user, run_id)
-    run.article = apply_refresh(run)
+    resolve(f"refresh:{run.pk}")
+    run.article = apply_refresh(run, user=user)
     run.outcome = WorkflowRun.Outcome.PUBLISHED
     run.save(update_fields=["article", "outcome", "context"])
     return get_run_service(user, run_id)
@@ -535,6 +545,7 @@ def apply_refresh_service(user, run_id):
 @transaction.atomic
 def discard_refresh_service(user, run_id):
     run = _pending_refresh_run(user, run_id)
+    resolve(f"refresh:{run.pk}")
     run.context["pending_refresh"] = False
     run.outcome = None
     run.save(update_fields=["outcome", "context"])

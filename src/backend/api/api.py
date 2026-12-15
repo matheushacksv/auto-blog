@@ -15,6 +15,7 @@ from api.endpoints.calendar import router as calendar_router
 from api.endpoints.credentials import router as credentials_router
 from api.endpoints.embeddings import router as embeddings_router
 from api.endpoints.media import router as media_router
+from api.endpoints.notifications import router as notifications_router
 from api.endpoints.search_console import router as search_console_router
 from api.endpoints.testimonials import router as testimonials_router
 from api.endpoints.taxonomy import router as taxonomy_router
@@ -41,6 +42,7 @@ api.add_router("/admin", admin_router)
 api.add_router("/articles", articles_router)
 api.add_router("/testimonials", testimonials_router)
 api.add_router("/media", media_router)
+api.add_router("/notifications", notifications_router)
 api.add_router("/", taxonomy_router)
 api.add_router("/", agents_router)
 api.add_router("/", credentials_router)

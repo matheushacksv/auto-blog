@@ -78,6 +78,8 @@ export const ERROR_CODE_MESSAGES: Record<string, string> = {
   search_console_not_configured: 'O Search Console ainda não foi configurado. Informe a propriedade e a service account em Chaves.',
   run_not_pending_refresh: 'Esta execução não tem mais uma atualização pendente.',
   invalid_range: 'Intervalo inválido: o calendário aceita no máximo 62 dias.',
+  version_not_found: 'Versão não encontrada. Pode ter sido removida pela retenção.',
+  version_is_current: 'Esta versão já é igual ao artigo atual.',
   article_not_refreshable: 'Este artigo não pode ser atualizado porque não está publicado.',
 }
 

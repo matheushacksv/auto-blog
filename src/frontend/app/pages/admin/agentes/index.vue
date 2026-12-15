@@ -96,6 +96,7 @@ function onCreated(job: Job) {
     >
       <template #cell-name="{ row }">
         <strong>{{ row.name }}</strong>
+        <AdminBreakerBadge :item="row" />
         <small v-if="row.description" class="sub">{{ row.description }}</small>
         <small v-if="row.created_by?.name" class="sub">Criado por {{ row.created_by.name }}</small>
       </template>

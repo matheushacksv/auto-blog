@@ -87,6 +87,8 @@ const TRIGGER_LABEL: Record<string, string> = { manual: 'Manual', scheduled: 'Ag
     <p v-else-if="!data" class="muted">Carregando…</p>
 
     <template v-else>
+      <AdminBreakerBanner kind="workflows" :id="data.workflow.id" :item="data.workflow" label="o fluxo" @resumed="refresh()" />
+      <AdminBreakerBadge v-if="!data.workflow.paused_at" :item="data.workflow" class="recent" />
       <div class="tabs" role="tablist" aria-label="Seções do fluxo">
         <button type="button" role="tab" :aria-selected="tab === 'editor'" :class="{ on: tab === 'editor' }" @click="setTab('editor')">Editor</button>
         <button type="button" role="tab" :aria-selected="tab === 'execucoes'" :class="{ on: tab === 'execucoes' }" @click="setTab('execucoes')">
@@ -157,5 +159,6 @@ const TRIGGER_LABEL: Record<string, string> = { manual: 'Manual', scheduled: 'Ag
 .sub { display: block; font-size: 12px; color: var(--muted); }
 .link { color: var(--forest); font-weight: 600; }
 .link:hover { text-decoration: underline; }
+.recent { margin-bottom: 12px; }
 .muted { color: var(--muted); }
 </style>

@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from apps.agents.writer import WritingBrief
 from apps.articles.models import Article
+from apps.notifications.models import Notification
 from apps.search_console.tests.conftest import add_page, add_query
 from apps.workflows import catalog
 from apps.workflows.models import WorkflowRun
@@ -74,6 +75,7 @@ def test_publish_updates_the_same_article(staff, agent_factory, falling):
     assert Article.objects.count() == 1
     assert article.slug == "guia" and article.published_at == before.published_at
     assert article.status == "published" and article.refreshed_at is not None
+    assert article.versions.get().source == "refresh"
     assert article.title == "Artigo gerado" and "texto" in article.content
     assert set(article.tags.values_list("name", flat=True)) == {"ia", "django"}
     assert (run.status, run.outcome, run.article_id, run.target_article_id) == ("succeeded", "published", article.pk, article.pk)
@@ -167,8 +169,13 @@ def test_unpublished_status_leaves_the_article_and_queues_the_update(staff_api, 
     assert queue["counts"] == {"waiting_runs": 0, "review_articles": 0, "pending_refreshes": 1, "total": 1}
     assert staff_api.get("/review-queue/count").json()["total"] == 1
 
+    notice = Notification.objects.get(dedupe_key=f"refresh:{run.pk}")
+    assert notice.kind == "refresh_pending" and notice.level == "info" and not notice.resolved_at
     applied = staff_api.post(f"/workflow-runs/{run.pk}/apply-refresh")
     assert applied.status_code == 200, applied.content
+    notice.refresh_from_db()
+    assert notice.resolved_at
+    assert article.versions.get().source == "refresh"
     article.refresh_from_db()
     assert article.title == "Artigo gerado" and article.refreshed_at is not None and article.slug == "guia"
     assert applied.json()["outcome"] == "published" and applied.json()["previous_article"]["title"] == "Guia de Django"
@@ -181,6 +188,8 @@ def test_discard_pending_refresh(staff_api, staff, agent_factory, falling):
     run_all()
     assert staff_api.get("/review-queue/count").json()["pending_refreshes"] == 1
     assert staff_api.post(f"/workflow-runs/{run.pk}/discard-refresh").status_code == 200
+    assert Notification.objects.get(dedupe_key=f"refresh:{run.pk}").resolved_at
+    assert not falling.versions.exists()
     assert staff_api.get("/review-queue/count").json()["total"] == 0
     assert Article.objects.get(pk=falling.pk).title == "Guia de Django"
 

@@ -64,6 +64,9 @@ class WritingAgent(models.Model):
     # Recorrência (cron no fuso settings.TIME_ZONE); vazio = só execuções manuais/agendadas
     cron_expression = models.CharField(max_length=100, blank=True)
     next_run_at = models.DateTimeField(null=True, blank=True)
+    consecutive_failures = models.PositiveIntegerField(default=0)
+    paused_at = models.DateTimeField(null=True, blank=True)
+    paused_reason = models.CharField(max_length=255, blank=True)
     is_active = models.BooleanField(default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)

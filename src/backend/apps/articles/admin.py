@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import admin
 
 from apps.articles.models import Article, Category, Tag
+from apps.articles.versions import record_version
 from apps.media.admin import UrlUploadAdminMixin, UrlUploadForm
 from core.text import reading_time
 
@@ -42,3 +43,7 @@ class ArticleAdmin(UrlUploadAdminMixin, admin.ModelAdmin):
         if not change and not obj.author_id:
             obj.author = request.user
         super().save_model(request, obj, form, change)
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        record_version(form.instance, "human", request.user)

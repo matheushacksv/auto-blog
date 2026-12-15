@@ -128,3 +128,8 @@ def review_queue_count(request):
 @router.get("/review-queue", response=ReviewQueueOut)
 def review_queue(request):
     return services.review_queue_service(request.auth)
+
+
+@router.post("/workflows/{workflow_id}/resume", response=WorkflowOut)
+def resume_workflow(request, workflow_id: int):
+    return services.resume_workflow_service(request.auth, workflow_id)

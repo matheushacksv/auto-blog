@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.credentials",
     "apps.agents",
     "apps.workflows",
+    "apps.notifications",
     "apps.testimonials",
     "apps.media",
     "apps.search_console",
@@ -190,6 +191,7 @@ MAILERS = {
 
 AGENTS_WRITER = config("AGENTS_WRITER", default="apps.agents.writer.AgnoArticleWriter")
 AGENTS_WORKER_POLL_SECONDS = config("AGENTS_WORKER_POLL_SECONDS", cast=int, default=15)
+BREAKER_THRESHOLD = config("BREAKER_THRESHOLD", cast=int, default=3)
 AGENTS_JOB_MAX_ATTEMPTS = config("AGENTS_JOB_MAX_ATTEMPTS", cast=int, default=3)
 AGENTS_JOB_STALE_MINUTES = config("AGENTS_JOB_STALE_MINUTES", cast=int, default=30)
 

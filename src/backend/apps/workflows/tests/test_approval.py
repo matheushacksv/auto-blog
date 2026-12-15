@@ -9,6 +9,7 @@ from django.db import close_old_connections
 from django.utils import timezone
 
 from apps.articles.models import Article
+from apps.notifications.models import Notification
 from apps.workflows.schemas import ApprovalArticleIn
 from apps.workflows.services import (
     create_run_service,
@@ -218,7 +219,11 @@ def test_approval_article_edit_is_normalized_and_published(staff, agent_factory)
         "content": "# Título editado\n\n## Novidade\n\nTexto novo",
         "tags": ["#Django", "django", " IA "],
     })
+    notice = Notification.objects.get(dedupe_key=f"approval:{run.pk}")
+    assert notice.kind == "approval_waiting" and notice.level == "info" and not notice.resolved_at
     decide_approval_service(staff, run.pk, "approve", comment="Ok", article=edited)
+    notice.refresh_from_db()
+    assert notice.resolved_at
     run.refresh_from_db()
     article = run.context["article"]
     assert article["title"] == "Título editado"
@@ -229,6 +234,8 @@ def test_approval_article_edit_is_normalized_and_published(staff, agent_factory)
     assert run_workflow_tick() == 1
     run.refresh_from_db()
     assert run.article.title == "Título editado"
+    version = run.article.versions.get()
+    assert version.source == "approval" and version.created_by == staff
     assert run.article.content == "## Novidade\n\nTexto novo"
     assert len(run.article.meta_description) == 155
     assert set(run.article.tags.values_list("name", flat=True)) == {"django", "ia"}

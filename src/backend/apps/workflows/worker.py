@@ -2,11 +2,13 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.agents import breaker
 from apps.agents.experience import experience_material
 from apps.agents.models import WritingAgent
 from apps.agents.scheduling import next_run
@@ -18,10 +20,12 @@ from apps.articles.embeddings import find_duplicate_article
 from apps.articles.models import Article
 from apps.articles.schemas import ArticleIn
 from apps.articles.services import create_article_service, internal_link_candidates
+from apps.articles.versions import record_version
 from apps.credentials.services import get_api_key
 from apps.media.services import store_media
-from apps.workflows.catalog import KINDS
+from apps.notifications.services import notify, resolve
 from apps.search_console.analytics import topic_opportunities
+from apps.workflows.catalog import KINDS
 from apps.workflows.models import StepKind, Workflow, WorkflowRun, WorkflowStepRun
 from apps.workflows.refresh import apply_refresh
 from apps.workflows.runner import StepRequest, StepResult, StepRunner, get_runner
@@ -39,7 +43,7 @@ def enqueue_recurring_runs(now=None):
     now = now or timezone.now()
     created = 0
     workflows = Workflow.objects.select_for_update(skip_locked=True).filter(
-        is_active=True, next_run_at__lte=now,
+        is_active=True, paused_at__isnull=True, next_run_at__lte=now,
     ).exclude(cron_expression="")
     for workflow in workflows:
         try:
@@ -66,6 +70,7 @@ def _fail_step(run, attempt, message, code, now, *, retryable=False):
         run.retry_at = now + timedelta(minutes=2**run.attempts)
     else:
         run.status = Status.FAILED
+        breaker.record_failure(Workflow, run.workflow_id, code)
         run.finished_at = now
     run.save(update_fields=["error", "error_code", "status", "retry_at", "finished_at", "step_started_at"])
 
@@ -114,6 +119,10 @@ def _enter_waiting(run, step, attempt, now):
     attempt.output = {**(attempt.output or {}), "waiting_until": _iso(waiting_until)}
     attempt.summary = "Aguardando aprovação"
     attempt.save(update_fields=["status", "output", "summary"])
+    notify(
+        "approval_waiting", "Aprovação pendente", f"O fluxo {run.workflow.name} aguarda sua decisão.",
+        f"/admin/fluxos/execucoes/{run.pk}", level="info", dedupe_key=f"approval:{run.pk}",
+    )
     run.status = Status.WAITING
     run.current_step = step["key"]
     run.step_started_at = None
@@ -123,6 +132,7 @@ def _enter_waiting(run, step, attempt, now):
 
 
 def apply_approval_decision(run, step, attempt, now, *, action, decision, decided_by, comment):
+    resolve(f"approval:{run.pk}")
     context = run.context
     context.setdefault("visits", {})
     context["visits"][step["key"]] = attempt.iteration
@@ -153,6 +163,7 @@ def apply_approval_decision(run, step, attempt, now, *, action, decision, decide
                 if saved_status != "published":
                     article.published_at = None
                 article.save(update_fields=["status", "published_at"])
+                record_version(article, "approval")
             run.outcome = saved_status
         attempt.status = WorkflowStepRun.Status.SUCCEEDED
         attempt.output = output
@@ -165,6 +176,7 @@ def apply_approval_decision(run, step, attempt, now, *, action, decision, decide
         run.attempts = 0
         run.error = run.error_code = ""
         run.status = Status.SUCCEEDED
+        breaker.record_success(Workflow, run.workflow_id)
         run.finished_at = now
         run.save()
         return
@@ -198,6 +210,7 @@ def apply_approval_decision(run, step, attempt, now, *, action, decision, decide
         if run.article_id is None and context.get("article"):
             _finish_unpublished(run, "review")
         run.status = Status.SUCCEEDED
+        breaker.record_success(Workflow, run.workflow_id)
         run.finished_at = now
     else:
         run.status = Status.RUNNING
@@ -310,7 +323,11 @@ def _save_article(run, status):
     )
     payload = data.model_dump()
     payload["cover_image_url"] = run.context.get("cover_image_url")
-    run.article = create_article_service(author, **payload)
+    editor_id = run.context.get("approval_editor_id")
+    editor = get_user_model().objects.filter(pk=editor_id).first() if editor_id else None
+    run.article = create_article_service(
+        author, version_source="approval" if editor_id else "workflow", editor=editor, **payload,
+    )
     run.outcome = status
 
 
@@ -322,6 +339,10 @@ def _finish_unpublished(run, status):
     elif status == "draft":  # rejeitado na aprovação manual: nada a aplicar
         run.outcome = None
     else:
+        notify(
+            "refresh_pending", "Atualização pendente", f"Revise a atualização de {run.target_article.title}.",
+            "/admin/revisao", level="info", dedupe_key=f"refresh:{run.pk}",
+        )
         run.context["pending_refresh"] = True
         run.outcome = WorkflowRun.Outcome.REVIEW
 
@@ -347,6 +368,7 @@ def _advance(run, step, attempt, result):
             context["research_notes"] = output["notes"]
             context["sources"] = output.get("sources", [])
         case StepKind.DRAFT | StepKind.REWRITE:
+            context.pop("approval_editor_id", None)
             context["article"] = output["article"]
         case StepKind.IMAGE:
             uploaded = SimpleUploadedFile("capa.png", result.image_bytes, content_type="image/png")
@@ -429,6 +451,7 @@ def _advance(run, step, attempt, result):
         if run.article_id is None and context.get("article"):
             _finish_unpublished(run, "review")
         run.status = Status.SUCCEEDED
+        breaker.record_success(Workflow, run.workflow_id)
         run.finished_at = attempt.finished_at
     run.save()
 

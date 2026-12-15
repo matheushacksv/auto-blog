@@ -12,6 +12,7 @@ from apps.articles.models import Article
 from apps.articles.services import scheduled_filter
 from apps.credentials.models import ProviderCredential
 from apps.testimonials.models import Testimonial
+from apps.workflows.models import Workflow
 from core.permissions import ensure_staff
 
 NEXT_RUNS_LIMIT = 5
@@ -39,11 +40,11 @@ def admin_summary_service(user) -> dict:
     agents = agents_qs.aggregate(
         total=Count("pk"),
         active=Count("pk", filter=Q(is_active=True)),
-        scheduled=Count("pk", filter=Q(is_active=True) & ~Q(cron_expression="")),
+        scheduled=Count("pk", filter=Q(is_active=True, paused_at__isnull=True) & ~Q(cron_expression="")),
     )
     next_runs = [
         {"agent_id": a.pk, "agent_name": a.name, "next_run_at": a.next_run_at}
-        for a in agents_qs.filter(is_active=True, next_run_at__isnull=False).order_by("next_run_at")[:NEXT_RUNS_LIMIT]
+        for a in agents_qs.filter(is_active=True, paused_at__isnull=True, next_run_at__isnull=False).order_by("next_run_at")[:NEXT_RUNS_LIMIT]
     ]
 
     jobs_qs = list_jobs_service(user)
@@ -62,6 +63,8 @@ def admin_summary_service(user) -> dict:
 
     return {
         "articles": articles,
+        "paused_agents": agents_qs.filter(paused_at__isnull=False).count(),
+        "paused_workflows": Workflow.objects.filter(paused_at__isnull=False).count(),
         "testimonials": testimonials,
         "agents": agents,
         "jobs": jobs,

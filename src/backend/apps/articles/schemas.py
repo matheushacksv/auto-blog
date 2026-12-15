@@ -266,3 +266,59 @@ class ArticleAnalysisOut(Schema):
     focus_keyword: str | None
     faq: list[AnalysisFaqOut]
     links: AnalysisLinksOut
+
+
+class VersionAuthorOut(Schema):
+    name: str
+
+    @staticmethod
+    def resolve_name(obj):
+        return obj.name or obj.email
+
+
+class VersionListOut(Schema):
+    number: int
+    created_at: datetime
+    created_by: VersionAuthorOut | None
+    source: str
+    note: str
+    title: str
+    word_count: int
+    status: ArticleStatus
+
+
+class VersionOut(VersionListOut):
+    excerpt: str
+    meta_description: str
+    content: str
+    tags: list[str]
+    cover_url: str
+
+
+class DiffFieldOut(Schema):
+    field: str
+    before: str | list[str]
+    after: str | list[str]
+
+
+class DiffLineOut(Schema):
+    op: Literal["equal", "insert", "delete"]
+    text: str
+
+
+class DiffSkipOut(Schema):
+    op: Literal["skip"]
+    count: int
+
+
+class DiffStatsOut(Schema):
+    added: int
+    removed: int
+
+
+class VersionDiffOut(Schema):
+    from_: int = Field(alias="from")
+    to: int | Literal["current"]
+    fields: list[DiffFieldOut]
+    lines: list[DiffLineOut | DiffSkipOut]
+    stats: DiffStatsOut

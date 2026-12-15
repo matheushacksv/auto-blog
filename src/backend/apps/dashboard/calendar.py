@@ -69,7 +69,7 @@ def _agent_events(first, last, now):
             "agent_run", job.pk, job.scheduled_for, job.agent.name, subtitle=job.topic or None,
             status=job.status, link=f"/admin/agentes/{job.agent_id}",
         )
-    agents = WritingAgent.objects.filter(is_active=True, flow_only=False).exclude(cron_expression="")
+    agents = WritingAgent.objects.filter(paused_at__isnull=True, is_active=True, flow_only=False).exclude(cron_expression="")
     for agent in agents:
         for at in _occurrences(agent.cron_expression, first, last, now):
             yield _event(
@@ -91,7 +91,7 @@ def _workflow_events(first, last, now):
             "workflow_run", run.pk, run.scheduled_for, run.topic or "Execução do fluxo",
             subtitle=_workflow_subtitle(run.workflow), status=run.status, link=f"/admin/fluxos/execucoes/{run.pk}",
         )
-    workflows = Workflow.objects.filter(is_active=True).exclude(cron_expression="")
+    workflows = Workflow.objects.filter(paused_at__isnull=True, is_active=True).exclude(cron_expression="")
     for workflow in workflows:
         for at in _occurrences(workflow.cron_expression, first, last, now):
             yield _event(

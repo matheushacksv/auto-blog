@@ -81,3 +81,38 @@ class Article(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class ArticleVersion(models.Model):
+    class Source(models.TextChoices):
+        HUMAN = "human", "Humano"
+        AI_JOB = "ai_job", "Agente"
+        WORKFLOW = "workflow", "Fluxo"
+        REFRESH = "refresh", "Atualização"
+        APPROVAL = "approval", "Aprovação"
+        RESTORE = "restore", "Restauração"
+
+    article = models.ForeignKey(Article, on_delete=models.CASCADE, related_name="versions")
+    number = models.PositiveIntegerField()
+    title = models.CharField(max_length=200)
+    excerpt = models.CharField(max_length=300, blank=True)
+    meta_description = models.CharField(max_length=160, blank=True)
+    content = models.TextField()
+    tags = models.JSONField(default=list)
+    cover_url = models.URLField(blank=True)
+    status = models.CharField(max_length=16, choices=Article.Status)
+    source = models.CharField(max_length=16, choices=Source)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+    note = models.CharField(max_length=255, blank=True)
+    content_hash = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["-number"]
+        constraints = [
+            models.UniqueConstraint(fields=["article", "number"], name="unique_article_version"),
+        ]
+
+    @property
+    def word_count(self):
+        return len(self.content.split())

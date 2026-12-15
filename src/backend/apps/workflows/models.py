@@ -30,6 +30,9 @@ class Workflow(models.Model):
     default_tags = models.JSONField(default=list, blank=True)
     cron_expression = models.CharField(max_length=100, blank=True)
     next_run_at = models.DateTimeField(null=True, blank=True)
+    consecutive_failures = models.PositiveIntegerField(default=0)
+    paused_at = models.DateTimeField(null=True, blank=True)
+    paused_reason = models.CharField(max_length=255, blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )

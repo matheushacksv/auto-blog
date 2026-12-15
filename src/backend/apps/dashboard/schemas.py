@@ -63,6 +63,8 @@ class CredentialStatusOut(Schema):
 
 
 class AdminSummaryOut(Schema):
+    paused_agents: int
+    paused_workflows: int
     articles: ArticleCountsOut
     testimonials: TestimonialCountsOut
     agents: AgentCountsOut

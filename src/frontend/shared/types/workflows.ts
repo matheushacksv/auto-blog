@@ -158,6 +158,10 @@ export interface Workflow {
   default_tags: string[]
   cron_expression: string
   next_run_at: string | null
+  /** Disjuntor: falhas definitivas seguidas e, se armou, quando e por quê. */
+  consecutive_failures?: number
+  paused_at?: string | null
+  paused_reason?: string
   created_by: CreatedBy | null
   created_at: string
   updated_at: string

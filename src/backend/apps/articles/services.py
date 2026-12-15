@@ -5,6 +5,7 @@ from pgvector.django import CosineDistance
 
 from apps.articles.embeddings import embed_query
 from apps.articles.models import Article, Category, Tag
+from apps.articles.versions import record_version
 from core.exceptions import Conflict, InvalidData, NotFound
 from core.permissions import ensure_staff
 from core.text import reading_time, unique_slug
@@ -197,7 +198,7 @@ def _delete_orphan_tags(tag_ids) -> None:
 
 
 @transaction.atomic
-def create_article_service(user, **data) -> Article:
+def create_article_service(user, *, version_source="human", editor=None, **data) -> Article:
     ensure_staff(user)
     tags = data.pop("tags", [])
     article = Article(
@@ -215,11 +216,12 @@ def create_article_service(user, **data) -> Article:
     _apply_status(article, data.get("status", Article.Status.DRAFT), data.get("published_at") or _UNSET)
     article.save()
     article.tags.set(_get_or_create_tags(tags))
+    record_version(article, version_source, user if version_source == "human" else editor)
     return _base_queryset().get(pk=article.pk)
 
 
 @transaction.atomic
-def update_article_service(user, article_slug: str, /, **data) -> Article:
+def update_article_service(user, article_slug: str, /, *, version_source="human", version_note="", **data) -> Article:
     ensure_staff(user)
     article = Article.objects.select_for_update().filter(slug=article_slug).first()
     if article is None:
@@ -252,6 +254,7 @@ def update_article_service(user, article_slug: str, /, **data) -> Article:
         old_tag_ids = list(article.tags.values_list("pk", flat=True))
         article.tags.set(_get_or_create_tags(tags))
         _delete_orphan_tags(old_tag_ids)
+    record_version(article, version_source, user, version_note)
     return _base_queryset().get(pk=article.pk)
 
 

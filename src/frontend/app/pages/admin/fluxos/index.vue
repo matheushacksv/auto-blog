@@ -93,6 +93,7 @@ function onRunCreated(run: WorkflowRunListItem) {
         <div class="name-line">
           <strong>{{ row.name }}</strong>
           <span v-if="row.mode === 'refresh'" class="mode-badge">Atualização</span>
+          <AdminBreakerBadge :item="row" />
         </div>
         <small v-if="row.description" class="sub">{{ row.description }}</small>
         <span class="diagram"><AdminWorkflowMiniDiagram :kinds="row.kinds ?? []" /> <span class="count">{{ row.step_count ?? row.kinds?.length ?? 0 }} etapas</span></span>

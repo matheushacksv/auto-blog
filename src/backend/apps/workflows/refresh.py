@@ -8,6 +8,7 @@ from apps.agents.seo import normalize_generated_article
 from apps.agents.writer import GeneratedArticle, WritingBrief, _internal_links_block
 from apps.articles.models import Article
 from apps.articles.services import _delete_orphan_tags, _get_or_create_tags
+from apps.articles.versions import record_version
 from apps.search_console import analytics
 from apps.workflows.models import WorkflowRun
 from core.exceptions import InvalidData
@@ -100,7 +101,7 @@ def build_refresh_prompt(brief: WritingBrief, context: dict) -> str:
     return "\n\n".join(parts)
 
 
-def apply_refresh(run: WorkflowRun, now=None) -> Article:
+def apply_refresh(run: WorkflowRun, now=None, *, user=None) -> Article:
     """Grava o texto novo no artigo alvo (mesmo slug e published_at) e guarda a versão anterior no contexto."""
     now = now or timezone.now()
     article = Article.objects.select_for_update().filter(pk=run.target_article_id).first()
@@ -119,5 +120,8 @@ def apply_refresh(run: WorkflowRun, now=None) -> Article:
         old_tag_ids = list(article.tags.values_list("pk", flat=True))
         article.tags.set(_get_or_create_tags(generated.tags[:10]))
         _delete_orphan_tags(old_tag_ids)
+    reason = run.context.get("refresh", {}).get("reason")
+    note = f"Atualização: {REASON_TEXT[reason]}" if reason in REASON_TEXT else "Atualização"
+    record_version(article, "refresh", user=user, note=note)
     run.context["pending_refresh"] = False
     return article

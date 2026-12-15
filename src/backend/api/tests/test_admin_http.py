@@ -9,7 +9,10 @@ def test_summary_shape(staff_api, article_factory, agent_factory, job_factory):
     res = staff_api.get("/admin/summary")
     assert res.status_code == 200, res.content
     body = res.json()
-    assert set(body) == {"articles", "testimonials", "agents", "jobs", "next_runs", "recent_jobs", "credentials"}
+    assert set(body) == {
+        "articles", "testimonials", "agents", "jobs", "next_runs", "recent_jobs", "credentials",
+        "paused_agents", "paused_workflows",
+    }
     assert body["articles"]["published"] == 1
     assert body["jobs"]["pending"] == 1
     job = body["recent_jobs"][0]

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AdminSummary } from '~~/shared/types/admin'
+import type { Agent } from '~~/shared/types/agents'
 import type { WorkflowListItem } from '~~/shared/types/workflows'
 import type { AdminColumn } from '~/components/admin/AdminDataTable.vue'
 import { formatDateTime } from '~/utils/admin'
@@ -32,6 +33,23 @@ const { data: workflows } = await useAsyncData<WorkflowListItem[] | null>(
 const activeWorkflows = computed(() => (workflows.value ? workflows.value.filter((w) => w.is_active).length : undefined))
 const workflowHint = computed(() => (workflows.value ? `${workflows.value.length} no total` : undefined))
 
+// Disjuntor: itens pausados viram um card de alerta. Se a lista falhar, o card some.
+const { data: agents } = await useAsyncData<Agent[] | null>(
+  'admin-agents-summary',
+  async () => {
+    try {
+      return await api.get<Agent[]>('/agents')
+    } catch {
+      return null
+    }
+  },
+  { server: false, default: () => null },
+)
+const pausedItems = computed(() => [
+  ...(workflows.value ?? []).filter((w) => w.paused_at).map((w) => ({ key: `w${w.id}`, kind: 'Fluxo', name: w.name, to: `/admin/fluxos/${w.id}`, reason: w.paused_reason })),
+  ...(agents.value ?? []).filter((a) => a.paused_at).map((a) => ({ key: `a${a.id}`, kind: 'Agente', name: a.name, to: `/admin/agentes/${a.id}`, reason: a.paused_reason })),
+])
+
 const jobColumns: AdminColumn[] = [
   { key: 'agent_name', label: 'Agente' },
   { key: 'topic', label: 'Tema' },
@@ -54,6 +72,18 @@ const jobColumns: AdminColumn[] = [
         <AppIcon name="triangle-alert" :size="20" />
         <span>Cadastre uma chave de API para os agentes funcionarem.</span>
       </NuxtLink>
+
+      <section v-if="pausedItems.length" class="notice danger" role="alert" data-testid="paused-card" aria-labelledby="h-paused">
+        <AppIcon name="triangle-alert" :size="20" />
+        <div>
+          <h2 id="h-paused" class="paused-h">{{ pausedItems.length === 1 ? '1 item pausado pelo disjuntor' : `${pausedItems.length} itens pausados pelo disjuntor` }}</h2>
+          <ul class="paused-list">
+            <li v-for="p in pausedItems" :key="p.key">
+              <NuxtLink :to="p.to" class="rlink">{{ p.kind }}: {{ p.name }}</NuxtLink><span v-if="p.reason" class="muted"> — {{ p.reason }}</span>
+            </li>
+          </ul>
+        </div>
+      </section>
 
       <AdminSearchConsoleOverview :workflows="workflows" />
 
@@ -119,6 +149,9 @@ const jobColumns: AdminColumn[] = [
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 20px; align-items: start; }
 .notice { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; padding: 14px 18px; border-radius: var(--radius); background: var(--white); border: 1px solid var(--line); }
+.notice.danger { align-items: flex-start; background: var(--a-danger-bg); border-color: #f0b9b3; color: var(--a-danger); }
+.paused-h { font-size: 15px; font-weight: 650; }
+.paused-list { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 14px; }
 .notice.warn { background: var(--a-warn-bg); border-color: #f0d28a; color: var(--a-warn); font-weight: 600; }
 .notice.warn:hover { border-color: var(--a-warn); }
 .runs { list-style: none; padding: 0; display: grid; gap: 10px; }

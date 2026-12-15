@@ -180,6 +180,14 @@ Usuários staff podem montar e compartilhar fluxos com pesquisa, rascunho, reesc
 
 `POST /api/workflows/{id}/runs` executa agora ou agenda com `scheduled_for`. Fluxos ativos com cron e temas também rodam de forma recorrente. O worker `run_agents` processa uma etapa por iteração e mantém o snapshot das etapas e o contexto salvo de cada execução. As capas usam a chave OpenAI compartilhada e passam pela mesma conversão para WebP dos uploads. Acompanhe em `GET /api/workflow-runs` e `GET /api/workflow-runs/{id}`. Os endpoints `cancel` e `retry` podem cancelar uma execução pendente ou em andamento e retomar execuções falhas ou canceladas da última etapa pendente. O contrato da API está em [docs/fluxos-de-agentes.md](docs/fluxos-de-agentes.md).
 
+## Disjuntor e histórico de artigos
+
+`BREAKER_THRESHOLD` define quantas falhas definitivas seguidas pausam o agendamento de um fluxo ou agente. O padrão é 3. Só jobs individuais contam para o agente. Tentativas intermediárias e cancelamentos não contam. O painel avisa os administradores quando o agendamento pausa. Uma execução manual bem-sucedida zera o contador e mantém a pausa. Use `POST /api/workflows/{id}/resume` ou `POST /api/agents/{id}/resume` para retomar a recorrência pela cron e resolver o aviso.
+
+Cada artigo mantém as últimas 50 versões distintas consecutivas. A migração cria uma versão inicial para cada artigo existente. Administradores podem listar o histórico em `GET /api/articles/{slug}/versions` e consultar uma versão acrescentando `/{number}`. Acrescente `/diff?against=current` ou `/diff?against=2` à URL da versão para comparar o texto e os metadados.
+
+`POST /api/articles/{slug}/versions/{number}/restore` restaura título, resumo, descrição SEO, texto, tags e capa. A restauração preserva o slug, o status e a data de publicação. Ela cria uma nova versão ou devolve 409 `version_is_current` se os campos já forem iguais.
+
 ## Search Console e atualização de artigos
 
 O app `apps/search_console` lê os dados do Google Search Console com uma **service account** (escopo `webmasters.readonly`). Em `PUT /api/search-console/config` o admin envia a propriedade (`sc-domain:exemplo.com.br` ou uma URL terminada em `/`) e o JSON da service account, que fica criptografado e nunca é devolvido. A resposta traz o `client_email`, que precisa ser adicionado como usuário da propriedade no Search Console. `POST /api/search-console/sync` sincroniza na hora; `DELETE /api/search-console/config` apaga a configuração e os dados. Sem configuração, o blog segue como antes. Defina `BLOG_URL` com o domínio público: só as páginas dele entram nos dados.

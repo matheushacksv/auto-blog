@@ -17,21 +17,30 @@ const displayName = computed(() => user.value?.name || user.value?.email || '')
 
 // Badge "Para revisar": atualiza ao navegar e a cada 60 s com a aba visível.
 const { total: reviewTotal, refresh: refreshReviewCount } = useReviewQueueCount()
+const { refreshCount: refreshNotifications } = useNotifications()
 let reviewTimer: ReturnType<typeof setInterval> | null = null
 const onReviewVisibility = () => {
-  if (document.visibilityState === 'visible') refreshReviewCount()
+  if (document.visibilityState === 'visible') {
+    refreshReviewCount()
+    refreshNotifications()
+  }
 }
 watch(() => route.fullPath, () => {
   menuOpen.value = false
   refreshReviewCount()
+  refreshNotifications()
 })
 onMounted(() => {
   const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (menuOpen.value = false)
   window.addEventListener('keydown', onKey)
   document.addEventListener('visibilitychange', onReviewVisibility)
   refreshReviewCount()
+  refreshNotifications()
   reviewTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') refreshReviewCount()
+    if (document.visibilityState === 'visible') {
+      refreshReviewCount()
+      refreshNotifications()
+    }
   }, 60_000)
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKey)
@@ -91,7 +100,10 @@ onMounted(() => {
     <div class="content">
       <div class="topbar">
         <span class="topbar-title">{{ current?.label }}</span>
-        <NuxtLink to="/" class="blog-link" target="_blank" rel="noopener">Ver blog <span aria-hidden="true">↗</span></NuxtLink>
+        <div class="topbar-end">
+          <NuxtLink to="/" class="blog-link" target="_blank" rel="noopener">Ver blog <span aria-hidden="true">↗</span></NuxtLink>
+          <AdminNotificationBell />
+        </div>
       </div>
       <main id="conteudo" class="main">
         <slot />
@@ -126,6 +138,7 @@ nav { display: flex; flex: 1; flex-direction: column; gap: 2px; overflow-y: auto
 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 36px; border-bottom: 1px solid var(--line); background: var(--white); }
 .topbar-title { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.topbar-end { display: flex; align-items: center; gap: 16px; }
 .blog-link { font-size: 13px; font-weight: 600; color: var(--forest); }
 .blog-link:hover { text-decoration: underline; }
 .main { padding: 32px 36px 64px; }

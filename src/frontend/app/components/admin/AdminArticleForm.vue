@@ -8,6 +8,7 @@ import {
 import { formatDateTime } from '~/utils/admin'
 import { sourceLinks } from '~/utils/article'
 import { counterTone, findPhrase } from '~/utils/analysis'
+import type { ArticleVersionItem } from '~~/shared/types/versions'
 import type { PanelTab } from '~/components/admin/AdminArticlePanel.vue'
 
 /**
@@ -116,6 +117,25 @@ async function createCategory() {
   }
 }
 
+// ---------- histórico de versões ----------
+const versions = ref<ArticleVersionItem[]>([])
+const historyOpen = ref(false)
+async function loadVersions() {
+  if (isNew || !saved.value) return
+  try {
+    versions.value = await api.get<ArticleVersionItem[]>(`/articles/${saved.value.slug}/versions`)
+  } catch {
+    // Histórico é acessório: sem ele o editor continua funcionando.
+  }
+}
+onMounted(loadVersions)
+function onRestored(out: ArticleDetail) {
+  saved.value = out
+  baseline.value = fromArticle(out)
+  Object.assign(form, { ...baseline.value, tags: [...baseline.value.tags] })
+  loadVersions()
+}
+
 // ---------- estado derivado ----------
 const publishIso = computed(() => localInputToIso(form.published_at))
 const isFuture = computed(() => !!publishIso.value && new Date(publishIso.value).getTime() > Date.now())
@@ -205,6 +225,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <template #actions>
         <NuxtLink to="/admin/artigos" class="btn btn-ghost btn-sm"><AppIcon name="arrow-left" :size="16" />Artigos</NuxtLink>
         <a v-if="live" :href="articlePath(saved!.slug)" class="btn btn-ghost btn-sm" target="_blank" rel="noopener">Ver no blog <span aria-hidden="true">↗</span></a>
+        <button v-if="!isNew" type="button" class="btn btn-ghost btn-sm" data-testid="history-btn" @click="historyOpen = true"><AppIcon name="history" :size="16" />Histórico ({{ versions.length }})</button>
         <button v-if="!isNew" type="button" class="btn btn-ghost btn-sm danger" @click="askDelete = true"><AppIcon name="trash" :size="16" />Excluir</button>
         <button v-if="form.status !== 'published'" type="submit" class="btn btn-ghost btn-sm" :disabled="saving">{{ saving ? 'Salvando…' : secondaryLabel }}</button>
         <button v-if="form.status !== 'published'" type="button" class="btn btn-sm" :disabled="saving" @click="save(true)">{{ primaryLabel }}</button>
@@ -330,6 +351,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </div>
 
+    <AdminArticleVersions v-if="!isNew && saved" v-model:open="historyOpen" :slug="saved.slug" :versions="versions" :dirty="dirty" @restored="onRestored" />
     <AdminConfirmDialog v-model:open="askDelete" title="Excluir artigo?" destructive confirm-label="Excluir" :loading="deleting" @confirm="remove">
       “{{ saved?.title }}” será excluído de vez e o endereço deixa de funcionar. Esta ação não pode ser desfeita.
     </AdminConfirmDialog>

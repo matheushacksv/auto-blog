@@ -19,6 +19,12 @@ def next_run(expression: str, after: datetime | None = None) -> datetime:
     return croniter(expression, base).get_next(datetime).astimezone(UTC)
 
 
+def scheduled_next_run(item) -> datetime | None:
+    if not item.is_active or item.paused_at or not item.cron_expression or getattr(item, "flow_only", False):
+        return None
+    return next_run(item.cron_expression)
+
+
 def shortest_interval(expression: str, samples: int = 48) -> timedelta:
     """Menor intervalo entre execuções consecutivas (protege contra cron agressivo demais)."""
     it = croniter(expression, timezone.localtime())

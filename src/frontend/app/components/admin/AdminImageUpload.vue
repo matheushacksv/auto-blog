@@ -97,7 +97,7 @@ function onDrop(e: DragEvent) {
 .up { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
 .up.avatar { grid-template-columns: 72px minmax(0, 1fr); align-items: center; }
 .preview .avatar { display: block; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
-.initials { display: grid; place-items: center; background: var(--mint); color: var(--forest); font-size: 22px; font-weight: 700; }
+.preview .initials { display: grid; place-items: center; background: var(--mint); color: var(--forest); font-size: 22px; font-weight: 700; }
 .controls { display: grid; gap: 10px; min-width: 0; }
 .drop { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px; border: 1.5px dashed #c9d0ca; border-radius: var(--a-radius); }
 .drop.over { border-color: var(--green); background: #f0faf4; }

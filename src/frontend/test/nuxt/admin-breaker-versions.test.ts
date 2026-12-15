@@ -284,6 +284,30 @@ describe('disjuntor', () => {
     expect(card.findAll('a').map((a) => a.attributes('href'))).toEqual(['/admin/fluxos/1', '/admin/agentes/1'])
   })
 
+  it('painel: item com paused_link ganha link da execução que falhou', async () => {
+    workflows = [workflowListFx({ ...pausedFlow, paused_link: '/admin/fluxos/execucoes/9' })]
+    agents = [agentFx({ paused_at: '2026-12-14T14:00:00Z', consecutive_failures: 3 })]
+    const w = await mountPage(DashboardPage, '/admin')
+    await vi.waitFor(() => expect(w.find('[data-testid="paused-card"]').exists()).toBe(true))
+    const links = w.findAll('[data-testid="paused-run-link"]')
+    expect(links.map((a) => a.attributes('href'))).toEqual(['/admin/fluxos/execucoes/9'])
+  })
+
+  it('banner: link da execução só aparece com paused_link', async () => {
+    workflowDetail = workflowFx({ ...pausedFlow, paused_link: '/admin/fluxos/execucoes/9' })
+    const w = await mountPage(WorkflowPage, '/admin/fluxos/1')
+    await vi.waitFor(() => expect(w.find('[data-testid="breaker-run-link"]').exists()).toBe(true))
+    expect(w.find('[data-testid="breaker-run-link"]').attributes('href')).toBe('/admin/fluxos/execucoes/9')
+    expect(w.find('[data-testid="breaker-run-link"]').text()).toBe('Ver execução que falhou')
+  })
+
+  it('banner: sem paused_link não mostra o link da execução', async () => {
+    workflowDetail = workflowFx(pausedFlow)
+    const w = await mountPage(WorkflowPage, '/admin/fluxos/1')
+    await vi.waitFor(() => expect(w.find('[data-testid="breaker-banner"]').exists()).toBe(true))
+    expect(w.find('[data-testid="breaker-run-link"]').exists()).toBe(false)
+  })
+
   it('painel: sem itens pausados não mostra o card', async () => {
     const w = await mountPage(DashboardPage, '/admin')
     await vi.waitFor(() => expect(w.text()).toContain('Fluxos ativos'))

@@ -67,6 +67,7 @@ class WritingAgent(models.Model):
     consecutive_failures = models.PositiveIntegerField(default=0)
     paused_at = models.DateTimeField(null=True, blank=True)
     paused_reason = models.CharField(max_length=255, blank=True)
+    paused_link = models.CharField(max_length=200, blank=True, default="")
     is_active = models.BooleanField(default=True)
 
     created_at = models.DateTimeField(auto_now_add=True)

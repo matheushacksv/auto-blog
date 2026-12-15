@@ -259,7 +259,9 @@ def recover_stale_jobs(now: datetime | None = None) -> int:
         for job in stale:
             if job.attempts >= settings.AGENTS_JOB_MAX_ATTEMPTS:
                 job.status, job.finished_at = GenerationJob.Status.FAILED, now
-                breaker.record_failure(WritingAgent, job.agent_id, "worker_stopped")
+                breaker.record_failure(
+                    WritingAgent, job.agent_id, "worker_stopped", link=f"/admin/execucoes?job={job.pk}"
+                )
             else:
                 job.status, job.scheduled_for = GenerationJob.Status.PENDING, now
             job.error = "worker stopped while the job was running"
@@ -363,7 +365,7 @@ def _fail(job: GenerationJob, message: str, code="job_failed") -> None:
     job.error = message[:5000]
     job.finished_at = timezone.now()
     job.save()
-    breaker.record_failure(WritingAgent, job.agent_id, code)
+    breaker.record_failure(WritingAgent, job.agent_id, code, link=f"/admin/execucoes?job={job.pk}")
 
 
 def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> GenerationJob:

@@ -76,6 +76,10 @@ Os avisos ficam **dentro da plataforma** por enquanto, sem e-mail nem WhatsApp.
   - resolvem o aviso.
 - Expor `consecutive_failures`, `paused_at` e `paused_reason` nos schemas de saída de
   workflow e de agente.
+- `paused_link` (texto curto): link para a execução cuja falha armou o disjuntor
+  (`/admin/fluxos/execucoes/<run>` ou `/admin/execucoes?job=<job>`). Sem link, cai na página
+  do fluxo ou do agente. O aviso `breaker_tripped`, o banner e o card do painel usam o mesmo
+  link; `resume` o limpa. Exposto nos schemas de saída junto com `paused_reason`.
 - Painel (`/api/dashboard`, se existir um resumo): incluir `paused_workflows` e
   `paused_agents`.
 

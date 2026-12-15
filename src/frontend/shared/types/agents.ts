@@ -58,6 +58,7 @@ export interface Agent {
   consecutive_failures?: number
   paused_at?: string | null
   paused_reason?: string
+  paused_link?: string
   is_active: boolean
   category: AgentCategory | null
   /** Informativo: o agente é da equipe, não de um usuário. */

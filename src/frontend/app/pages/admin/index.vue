@@ -46,8 +46,8 @@ const { data: agents } = await useAsyncData<Agent[] | null>(
   { server: false, default: () => null },
 )
 const pausedItems = computed(() => [
-  ...(workflows.value ?? []).filter((w) => w.paused_at).map((w) => ({ key: `w${w.id}`, kind: 'Fluxo', name: w.name, to: `/admin/fluxos/${w.id}`, reason: w.paused_reason })),
-  ...(agents.value ?? []).filter((a) => a.paused_at).map((a) => ({ key: `a${a.id}`, kind: 'Agente', name: a.name, to: `/admin/agentes/${a.id}`, reason: a.paused_reason })),
+  ...(workflows.value ?? []).filter((w) => w.paused_at).map((w) => ({ key: `w${w.id}`, kind: 'Fluxo', name: w.name, to: `/admin/fluxos/${w.id}`, reason: w.paused_reason, run: w.paused_link })),
+  ...(agents.value ?? []).filter((a) => a.paused_at).map((a) => ({ key: `a${a.id}`, kind: 'Agente', name: a.name, to: `/admin/agentes/${a.id}`, reason: a.paused_reason, run: a.paused_link })),
 ])
 
 const jobColumns: AdminColumn[] = [
@@ -80,6 +80,7 @@ const jobColumns: AdminColumn[] = [
           <ul class="paused-list">
             <li v-for="p in pausedItems" :key="p.key">
               <NuxtLink :to="p.to" class="rlink">{{ p.kind }}: {{ p.name }}</NuxtLink><span v-if="p.reason" class="muted"> — {{ p.reason }}</span>
+              <NuxtLink v-if="p.run" :to="p.run" class="rlink" data-testid="paused-run-link"> Ver execução que falhou</NuxtLink>
             </li>
           </ul>
         </div>

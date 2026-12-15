@@ -4,6 +4,7 @@ export interface BreakerState {
   consecutive_failures?: number
   paused_at?: string | null
   paused_reason?: string
+  paused_link?: string
 }
 
 export const isPaused = (s: BreakerState): boolean => !!s.paused_at

@@ -29,7 +29,7 @@ def record_success(model, pk):
 
 
 @transaction.atomic
-def record_failure(model, pk, code):
+def record_failure(model, pk, code, link=""):
     item = model.objects.select_for_update().get(pk=pk)
     item.consecutive_failures += 1
     count = item.consecutive_failures
@@ -42,10 +42,11 @@ def record_failure(model, pk, code):
     message = ERROR_MESSAGES.get(code, "Falha na execução")
     item.paused_reason = f"{failures}; última: {message.rstrip('.').lower()}"[:200]
     item.next_run_at = None
-    item.save(update_fields=["consecutive_failures", "paused_at", "paused_reason", "next_run_at"])
+    item.paused_link = link or f"/admin/{path}/{pk}"
+    item.save(update_fields=["consecutive_failures", "paused_at", "paused_reason", "paused_link", "next_run_at"])
     notify(
         "breaker_tripped", f"{label} pausado: {item.name}", f"{failures}. {message} ({code}).",
-        f"/admin/{path}/{pk}", level="error", dedupe_key=f"breaker:{kind}:{pk}",
+        item.paused_link, level="error", dedupe_key=f"breaker:{kind}:{pk}",
     )
 
 
@@ -54,7 +55,8 @@ def resume(item):
     item.consecutive_failures = 0
     item.paused_at = None
     item.paused_reason = ""
+    item.paused_link = ""
     item.next_run_at = scheduled_next_run(item)
-    item.save(update_fields=["consecutive_failures", "paused_at", "paused_reason", "next_run_at"])
+    item.save(update_fields=["consecutive_failures", "paused_at", "paused_reason", "paused_link", "next_run_at"])
     resolve(f"breaker:{TARGETS[type(item)][0]}:{item.pk}")
     return item

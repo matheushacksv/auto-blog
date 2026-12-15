@@ -70,7 +70,7 @@ def _fail_step(run, attempt, message, code, now, *, retryable=False):
         run.retry_at = now + timedelta(minutes=2**run.attempts)
     else:
         run.status = Status.FAILED
-        breaker.record_failure(Workflow, run.workflow_id, code)
+        breaker.record_failure(Workflow, run.workflow_id, code, link=f"/admin/fluxos/execucoes/{run.pk}")
         run.finished_at = now
     run.save(update_fields=["error", "error_code", "status", "retry_at", "finished_at", "step_started_at"])
 

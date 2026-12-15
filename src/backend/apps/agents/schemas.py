@@ -83,7 +83,7 @@ class AgentOut(ModelSchema):
             "id", "name", "description", "instructions", "language", "topics", "default_tags",
             "target_words", "provider", "model", "effort", "use_web_search", "publish_mode", "flow_only",
             "cron_expression", "next_run_at", "is_active", "created_at", "updated_at",
-            "consecutive_failures", "paused_at", "paused_reason",
+            "consecutive_failures", "paused_at", "paused_reason", "paused_link",
         ]
 
 

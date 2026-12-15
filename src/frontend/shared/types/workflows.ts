@@ -162,6 +162,7 @@ export interface Workflow {
   consecutive_failures?: number
   paused_at?: string | null
   paused_reason?: string
+  paused_link?: string
   created_by: CreatedBy | null
   created_at: string
   updated_at: string

@@ -200,7 +200,7 @@ class WorkflowBaseOut(ModelSchema):
         fields = [
             "id", "name", "description", "mode", "is_active", "topics", "default_tags", "cron_expression",
             "next_run_at", "created_at", "updated_at",
-            "consecutive_failures", "paused_at", "paused_reason",
+            "consecutive_failures", "paused_at", "paused_reason", "paused_link",
         ]
 
     @staticmethod

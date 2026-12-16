@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from apps.agents.knowledge import retrieve, with_references
 from apps.agents.models import WritingAgent
+from apps.agents.sources import RELIABLE_SOURCES, blocked_domains, filter_sources, source_block, source_policy
 from apps.agents.writer import (
     MAX_SOURCES,
     AgnoArticleWriter,
@@ -134,20 +135,23 @@ class AgnoStepRunner:
             experience=experience,
         )
         writer = AgnoArticleWriter()
+        blocked = source_policy()
         prior_runs = []
         sources = []
         match request.kind:
             case StepKind.RESEARCH:
                 if agent.use_web_search:
-                    research = writer._run(brief, build_research_prompt(brief), tools=[web_search_tool(agent.provider)])
+                    tool = web_search_tool(agent.provider, blocked_domains(blocked))
+                    research = writer._run(brief, build_research_prompt(brief) + source_block(blocked), tools=[tool])
                     prior_runs.append(research)
                     citations = getattr(research, "citations", None)
                     urls = citations.urls if citations and citations.urls else []
-                    sources = list(dict.fromkeys(item.url for item in urls if item.url))[:MAX_SOURCES]
+                    sources = filter_sources(dict.fromkeys(item.url for item in urls if item.url), blocked)[:MAX_SOURCES]
                     prompt = f"Organize estas notas de pesquisa, mantendo suas fontes:\n{research.content}"
                 else:
                     topic = request.topic or "um tema dentro da sua linha editorial"
                     prompt = f"Reúna notas factuais para um artigo sobre {topic}. Indique as incertezas."
+                prompt += f"\n{RELIABLE_SOURCES}"
                 schema, key, summary = ResearchOutput, None, "Pesquisa concluída"
             case StepKind.DRAFT if context.get("refresh"):
                 prompt = build_refresh_prompt(brief, context)
@@ -204,6 +208,7 @@ class AgnoStepRunner:
 
         article = context.get("article") or {}
         topic = request.topic or article.get("title") or " ".join(agent.topics)
+        prompt += source_block(blocked, review=request.kind == StepKind.REVIEW)
         prompt = with_references(prompt, retrieve(agent.pk, topic))
         run = writer._run(brief, prompt, output_schema=schema)
         parsed = _parse_output(schema, run.content).model_dump()

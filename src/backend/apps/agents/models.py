@@ -136,3 +136,16 @@ class MaintenanceRun(models.Model):
 
     name = models.CharField(max_length=50, unique=True)
     last_run_at = models.DateTimeField()
+
+
+class SourceRule(models.Model):
+    name = models.CharField(max_length=100)
+    domains = models.JSONField(default=list)
+    aliases = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(Lower("name"), name="unique_source_name")]

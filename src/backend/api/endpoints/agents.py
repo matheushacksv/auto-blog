@@ -3,6 +3,7 @@ from ninja.pagination import PageNumberPagination, paginate
 
 from apps.agents import services
 from apps.agents.schemas import AgentWithDocuments
+from apps.agents.schemas import SourceIn, SourceOut, SourcePatch
 from apps.agents.schemas import AgentIn, AgentOut, AgentPatch, JobFilters, JobIn, JobOut, ProviderCatalogOut
 
 router = Router(tags=["Agents"])
@@ -83,3 +84,24 @@ def retry_job_endpoint(request, job_id: int):
 @router.post("/agents/{agent_id}/resume", response=AgentOut)
 def resume_agent(request, agent_id: int):
     return services.resume_agent_service(request.auth, agent_id)
+
+
+@router.get("/sources", response=list[SourceOut])
+def list_sources(request):
+    return services.list_sources_service(request.auth)
+
+
+@router.post("/sources", response={201: SourceOut})
+def create_source(request, data: SourceIn):
+    return Status(201, services.save_source_service(request.auth, **data.model_dump()))
+
+
+@router.patch("/sources/{id}", response=SourceOut)
+def update_source(request, id: int, data: SourcePatch):
+    return services.save_source_service(request.auth, id, **data.model_dump(exclude_unset=True))
+
+
+@router.delete("/sources/{id}", response={204: None})
+def delete_source(request, id: int):
+    services.delete_source_service(request.auth, id)
+    return Status(204, None)

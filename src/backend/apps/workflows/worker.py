@@ -13,6 +13,7 @@ from apps.agents.experience import experience_material
 from apps.agents.models import WritingAgent
 from apps.agents.scheduling import next_run
 from apps.agents.services import AVOID_TITLES_LIMIT, generated_article_author
+from apps.agents.sources import context_article, filter_sources, find_blocked_mentions, normalize_sources, source_policy
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop, slop_penalty
 from apps.agents.writer import GeneratedArticle, WriterError
@@ -349,6 +350,9 @@ def _save_article(run, status):
     run.article = create_article_service(
         author, version_source="approval" if editor_id else "workflow", editor=editor, run_persona=persona, **payload,
     )
+    if sources := normalize_sources(run.context):
+        run.article.sources = sources
+        run.article.save(update_fields=["sources"])
     run.outcome = status
 
 
@@ -453,12 +457,16 @@ def _advance(run, step, attempt, result):
     match step["kind"]:
         case StepKind.RESEARCH:
             context["research_notes"] = output["notes"]
-            context["sources"] = output.get("sources", [])
+            output = {**output, "sources": filter_sources(output.get("sources", []), source_policy())}
+            context["sources"] = output["sources"]
         case StepKind.DRAFT | StepKind.REWRITE:
             context.pop("approval_editor_id", None)
             # Normaliza o que a IA escreveu já aqui (inclusive fluxograma largo vira vertical), para a revisão
             # ver o texto final; depois disso a direção escolhida por quem revisa é respeitada.
             article = normalize_generated_article(GeneratedArticle.model_validate(output["article"])).model_dump()
+            if "sources" in output["article"]:
+                context["sources"] = output["article"]["sources"]
+            normalize_sources(context)
             output = {**output, "article": article}
             context["article"] = article
         case StepKind.IMAGE:
@@ -478,7 +486,9 @@ def _advance(run, step, attempt, result):
             exclude_ids = {run.article_id, getattr(run, "target_article_id", None)}
             duplicate = find_duplicate_article(article, exclude_ids=exclude_ids)
             duplicate_penalty = 15 if duplicate else 0
-            penalty = slop_penalty_value + fact_penalty + experience_penalty + duplicate_penalty
+            competitors = find_blocked_mentions(context_article(context), source_policy())
+            competitor_penalty = 30 if competitors else 0
+            penalty = slop_penalty_value + fact_penalty + experience_penalty + duplicate_penalty + competitor_penalty
             score = max(0, llm_score - penalty)
             output = {**output, "score": score}
             issues = list(output.get("issues") or [])
@@ -493,14 +503,21 @@ def _advance(run, step, attempt, result):
                 issues.append("Use ao menos um case ou dado real da base de conhecimento")
             if duplicate:
                 issues.append(f"Tema muito parecido com: {duplicate['title']} (/artigos/{duplicate['slug']})")
+            if competitors:
+                issues.append(
+                    "Remova menções e links a concorrentes: "
+                    + ", ".join(f"{hit['name']} ({hit['count']}×)" for hit in competitors)
+                )
+            output["competitors"] = competitors
             output["issues"] = issues
-            output["approved"] = score >= step["config"].get("threshold", 80)
+            output["approved"] = not competitors and score >= step["config"].get("threshold", 80)
             output["slop"] = {"hits": hits, "penalty": slop_penalty_value, "llm_score": llm_score}
             output["penalties"] = {
                 "slop": slop_penalty_value,
                 "fact_check": fact_penalty,
                 "experience": experience_penalty,
                 "duplicate": duplicate_penalty,
+                "competitors": competitor_penalty,
             }
             output["fact_check"] = {"unsupported_claims": unsupported_claims}
             output["duplicate_of"] = (

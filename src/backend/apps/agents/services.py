@@ -12,10 +12,11 @@ from apps.agents import breaker
 from apps.agents.catalog import catalog, default_model, is_valid_model
 from apps.agents.experience import experience_material
 from apps.agents.knowledge import apply_documents, prepare_documents, retrieve
-from apps.agents.models import GenerationJob, MaintenanceRun, WritingAgent
+from apps.agents.models import GenerationJob, MaintenanceRun, SourceRule, WritingAgent
 from apps.agents.scheduling import next_run, scheduled_next_run
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop
+from apps.agents.sources import filter_sources, source_policy
 from apps.agents.writer import ArticleWriter, WriterError, WriterResult, WritingBrief, get_writer
 from apps.articles.embeddings import enabled as embeddings_enabled, index_embeddings
 from apps.articles.models import Article, Category
@@ -354,7 +355,7 @@ def _save_generated_article(job: GenerationJob, result: WriterResult) -> Article
     author = generated_article_author(job.created_by, agent.created_by)
     article = create_article_service(author, version_source="ai_job", **data.model_dump())
     article.agent = agent
-    article.sources = result.sources
+    article.sources = filter_sources(result.sources, source_policy())
     article.save(update_fields=["agent", "sources"])
     return article
 
@@ -466,3 +467,36 @@ def run_worker_tick(writer: ArticleWriter | None = None, now: datetime | None = 
         execute_job(job, writer)
         processed += 1
     return processed
+
+
+def list_sources_service(user):
+    ensure_staff(user)
+    return SourceRule.objects.all()
+
+
+def _locked_source(source_id):
+    try:
+        return SourceRule.objects.select_for_update().get(pk=source_id)
+    except SourceRule.DoesNotExist as exc:
+        raise NotFound("source not found", code="source_not_found") from exc
+
+
+@transaction.atomic
+def save_source_service(user, source_id=None, **data):
+    ensure_staff(user)
+    source = _locked_source(source_id) if source_id is not None else SourceRule()
+    for key, value in data.items():
+        setattr(source, key, value)
+    try:
+        source.save()
+    except IntegrityError as exc:
+        if exc.__cause__.diag.constraint_name != "unique_source_name":
+            raise
+        raise ServiceError("source name already exists", code="name_conflict", field="name") from exc
+    return source
+
+
+@transaction.atomic
+def delete_source_service(user, source_id):
+    ensure_staff(user)
+    _locked_source(source_id).delete()

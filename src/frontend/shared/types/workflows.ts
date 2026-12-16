@@ -219,11 +219,18 @@ export interface WorkflowSlop {
   llm_score?: number
 }
 
+/** Menção a um concorrente bloqueado (`name` e quantas vezes aparece). */
+export interface CompetitorMention {
+  name: string
+  count: number
+}
+
 export interface WorkflowReviewPenalties {
   slop?: number
   fact_check?: number
   experience?: number
   duplicate?: number
+  competitors?: number
 }
 
 export interface WorkflowFactCheck {
@@ -278,6 +285,8 @@ export interface WorkflowStepOutput {
   issues?: string[]
   slop?: WorkflowSlop
   penalties?: WorkflowReviewPenalties
+  /** Menções a concorrentes bloqueados achadas no texto. */
+  competitors?: CompetitorMention[]
   fact_check?: WorkflowFactCheck
   duplicate_of?: WorkflowDuplicateOf | null
   article_id?: number
@@ -343,6 +352,8 @@ export interface WorkflowRunDetail extends WorkflowRunListItem {
   /** Capa atual da execução (a regerada vence a das etapas). Ausente em backends antigos. */
   cover_image_url?: string | null
   cover_job?: CoverJob | null
+  /** Concorrentes citados no artigo atual. Ausente em backends antigos (trate como vazio). */
+  competitor_mentions?: CompetitorMention[]
 }
 
 /** Corpo de `POST /workflows/{id}/runs`. */

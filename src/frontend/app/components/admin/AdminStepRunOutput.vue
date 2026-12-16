@@ -75,6 +75,7 @@ const tokens = computed(() => (props.run.input_tokens || props.run.output_tokens
         <div><dt>−sem fonte</dt><dd>−{{ output.penalties.fact_check ?? 0 }}</dd></div>
         <div><dt>−sem experiência</dt><dd>−{{ output.penalties.experience ?? 0 }}</dd></div>
         <div><dt>−tema duplicado</dt><dd>−{{ output.penalties.duplicate ?? 0 }}</dd></div>
+        <div v-if="output.penalties.competitors"><dt>−concorrentes</dt><dd>−{{ output.penalties.competitors }}</dd></div>
         <div class="final"><dt>Nota final</dt><dd>{{ output.score ?? '–' }}</dd></div>
       </dl>
       <p v-else-if="output.slop" class="meta" data-testid="review-slop">

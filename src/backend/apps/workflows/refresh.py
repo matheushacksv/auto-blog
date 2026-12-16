@@ -4,6 +4,7 @@ import json
 
 from django.utils import timezone
 
+from apps.agents.sources import normalize_sources
 from apps.agents.seo import normalize_generated_article
 from apps.agents.writer import GeneratedArticle, WritingBrief, _internal_links_block
 from apps.articles.models import Article
@@ -116,6 +117,7 @@ def apply_refresh(run: WorkflowRun, now=None, *, user=None) -> Article:
     article.excerpt = make_excerpt(generated.excerpt, 300)
     article.meta_description = make_excerpt(generated.meta_description, 160)
     article.reading_time = reading_time(generated.content)
+    article.sources = normalize_sources(run.context, article.sources)
     article.refreshed_at = now
     article.save()
     if generated.tags:

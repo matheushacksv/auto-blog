@@ -17,7 +17,11 @@ class FakeWriter:
 
     def _run(self, brief, prompt, **kwargs):
         self.calls.append(SimpleNamespace(brief=brief, prompt=prompt, kwargs=kwargs))
-        if kwargs["output_schema"] is ReviewOutput:
+        if "output_schema" not in kwargs:
+            return SimpleNamespace(content="Notas", metrics=None)
+        if kwargs["output_schema"] is runner_module.ResearchOutput:
+            content = {"notes": "Notas"}
+        elif kwargs["output_schema"] is ReviewOutput:
             content = ReviewOutput(score=90, feedback="Bom artigo.", issues=[])
         else:
             content = GeneratedArticle(
@@ -186,3 +190,23 @@ def test_step_model_and_effort(agent_factory, fake_writer, monkeypatch, override
     assert result.model_used == brief.model == ("claude-sonnet-5-5" if override else agent.model)
     assert brief.effort == ("low" if override else agent.effort)
     assert (agent.model, agent.effort) == ("claude-opus-5-5", "high")
+
+
+def test_source_policy_in_workflow_prompts(agent_factory, fake_writer):
+    from apps.agents.models import SourceRule
+
+    SourceRule.objects.all().delete()
+    agent = agent_factory(provider="anthropic", use_web_search=True)
+    runner = AgnoStepRunner()
+    runner.run(request(agent, "research"))
+    assert all("<concorrentes>" not in call.prompt for call in fake_writer.calls)
+    assert all("Evite blogs de agências e consultorias de vendas" in call.prompt for call in fake_writer.calls)
+    fake_writer.calls.clear()
+    SourceRule.objects.create(name="Rival", domains=["rival.com"])
+    article = {"title": "Guia", "content": "Texto"}
+    for kind in ("research", "draft", "rewrite", "review"):
+        runner.run(request(agent, kind, {"article": article}))
+    assert "Aponte em issues cada menção" in fake_writer.calls[-1].prompt
+    runner.run(request(agent, "draft", {"article": article, "refresh": {"reason": "manual"}}))
+    assert fake_writer.calls[0].kwargs["tools"][0]["blocked_domains"] == ["rival.com"]
+    assert all("<concorrentes>Rival (rival.com)</concorrentes>" in call.prompt for call in fake_writer.calls)

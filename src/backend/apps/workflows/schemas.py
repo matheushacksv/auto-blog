@@ -5,6 +5,7 @@ from ninja import ModelSchema, Schema
 from pydantic import Field, model_validator
 
 from apps.agents.schemas import CreatorOut, JobStatus, _aware, _clean_topics
+from apps.agents.sources import context_article, find_blocked_mentions, source_policy
 from apps.articles.schemas import CategoryOut, _clean_tags
 from apps.personas.models import Persona
 from apps.personas.schemas import CategoryRefOut, PersonaRefOut, RunPersonaOut
@@ -225,7 +226,18 @@ class CoverJobOut(Schema):
     finished_at: str | None
 
 
+class CompetitorMentionOut(Schema):
+    name: str
+    count: int
+
+
 class WorkflowRunOut(WorkflowRunListOut):
+    competitor_mentions: list[CompetitorMentionOut]
+
+    @staticmethod
+    def resolve_competitor_mentions(obj):
+        return find_blocked_mentions(context_article(obj.context), source_policy())
+
     cost_usd: str | None
     cost_partial: bool
 

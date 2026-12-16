@@ -25,6 +25,7 @@ from django.utils.module_loading import import_string
 from pydantic import BaseModel, Field, ValidationError
 
 from apps.agents.knowledge import with_references
+from apps.agents.sources import RELIABLE_SOURCES, blocked_domains, filter_sources, source_block, source_policy
 from apps.agents.slop import SLOP_PHRASES
 
 logger = logging.getLogger(__name__)
@@ -206,7 +207,7 @@ def build_research_prompt(brief: WritingBrief) -> str:
         "Pesquise na web para reunir informações atuais e confiáveis para esse artigo. "
         "Responda com notas de pesquisa objetivas em tópicos: fatos principais, dados com a "
         "fonte de cada um, pontos de vista divergentes e o que ainda é incerto. "
-        "Não escreva o artigo ainda."
+        f"{RELIABLE_SOURCES} Não escreva o artigo ainda."
     )
 
 
@@ -276,10 +277,13 @@ def build_model(brief: WritingBrief) -> Model:
     raise WriterError(f"unsupported provider '{brief.provider}'")
 
 
-def web_search_tool(provider: str) -> dict[str, Any]:
+def web_search_tool(provider: str, blocked_domains=()) -> dict[str, Any]:
     """Web search nativo (server-side) de cada provedor."""
     if provider == "anthropic":
-        return {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_SEARCHES}
+        tool = {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_SEARCHES}
+        if blocked_domains:
+            tool["blocked_domains"] = list(blocked_domains)
+        return tool
     return {"type": "web_search"}
 
 
@@ -337,15 +341,18 @@ class AgnoArticleWriter:
         if not brief.api_key:
             raise WriterError(f"no API key configured for provider '{brief.provider}'")
         runs = []
+        blocked = source_policy()
+        block = source_block(blocked)
         notes, sources = None, []
         if brief.use_web_search:
-            research = self._run(brief, build_research_prompt(brief), tools=[web_search_tool(brief.provider)])
+            tool = web_search_tool(brief.provider, blocked_domains(blocked))
+            research = self._run(brief, build_research_prompt(brief) + block, tools=[tool])
             runs.append(research)
             notes = str(research.content or "").strip()
             urls = research.citations.urls if research.citations and research.citations.urls else []
-            sources = list(dict.fromkeys(u.url for u in urls if u.url))[:MAX_SOURCES]
+            sources = filter_sources(dict.fromkeys(u.url for u in urls if u.url), blocked)[:MAX_SOURCES]
 
-        prompt = with_references(build_writing_prompt(brief, notes), brief.references)
+        prompt = with_references(build_writing_prompt(brief, notes) + block, brief.references)
         writing = self._run(brief, prompt, output_schema=GeneratedArticle)
         runs.append(writing)
 

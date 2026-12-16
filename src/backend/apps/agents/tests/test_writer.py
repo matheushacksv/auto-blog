@@ -73,6 +73,7 @@ class FakeAgent:
 
 @pytest.fixture
 def fake_agent(monkeypatch):
+    monkeypatch.setattr(writer_module, "source_policy", lambda: [])
     FakeAgent.instances, FakeAgent.outputs = [], []
     monkeypatch.setattr(writer_module, "Agent", FakeAgent)
     # invoke "de sucesso": nenhum teste faz chamada de rede
@@ -294,3 +295,20 @@ class TestWrite:
         fake_agent.outputs = [NS(status=RunStatus.error, content="algo deu errado", citations=None, metrics=None, model=None)]
         with pytest.raises(WriterError, match="algo deu errado"):
             AgnoArticleWriter().write(brief(use_web_search=False))
+
+
+def test_legacy_writer_blocks_competitors(fake_agent, monkeypatch):
+    from apps.agents.models import SourceRule
+
+    rule = SourceRule(name="Rival", domains=["rival.com"])
+    monkeypatch.setattr(writer_module, "source_policy", lambda: [rule])
+    fake_agent.outputs = [
+        run_output("notas", urls=["https://blog.rival.com", "https://example.com"]),
+        run_output(ARTICLE),
+    ]
+    assert AgnoArticleWriter().write(brief()).sources == ["https://example.com"]
+    research, writing = fake_agent.instances
+    assert research.kwargs["tools"] == [web_search_tool("anthropic", ["rival.com"])]
+    assert "estudos acadêmicos e dados oficiais" in research.prompts[0]
+    for call in (research, writing):
+        assert "<concorrentes>Rival (rival.com)</concorrentes>" in call.prompts[0]

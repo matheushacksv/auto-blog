@@ -288,7 +288,7 @@ def test_review_combines_penalties_and_applies_zero_floor(
     assert review["score"] == 0
     assert review["approved"] is False
     assert review["slop"]["llm_score"] == 20
-    assert review["penalties"] == {"slop": 8, "fact_check": 25, "experience": 10, "duplicate": 15}
+    assert review["penalties"] == {"slop": 8, "fact_check": 25, "experience": 10, "duplicate": 15, "competitors": 0}
     assert review["fact_check"] == {"unsupported_claims": claims}
     assert review["duplicate_of"] == {"title": "Artigo repetido", "slug": "artigo-repetido"}
     assert any("Afirmações sem fonte:" in issue for issue in review["issues"])
@@ -361,3 +361,48 @@ def test_ai_wide_horizontal_flowchart_becomes_vertical_before_review(staff, comp
     draft = run.steps.filter(kind="draft").order_by("pk").first()
     assert "flowchart TD" in draft.output["article"]["content"]
     assert "flowchart LR" not in draft.output["article"]["content"]
+
+
+def test_review_competitor_penalty_and_live_mentions(staff, staff_api, workflow_factory, fake_step_runner):
+    from apps.agents.models import SourceRule
+
+    SourceRule.objects.create(name="Rival", domains=["rival.com"])
+    run = _start_review(staff, workflow_factory, content="Rival e https://blog.rival.com/teste")
+    fake_step_runner.scores = [100]
+    assert run_workflow_tick() == 1
+    review = run.steps.get(kind="review").output
+    assert review["penalties"]["competitors"] == 30
+    assert review["score"] == 70 and review["approved"] is False
+    assert review["competitors"] == [{"name": "Rival", "count": 2}]
+    assert "Remova menções e links a concorrentes: Rival (2×)" in review["issues"]
+    path = f"/workflow-runs/{run.pk}"
+    assert staff_api.get(path).json()["competitor_mentions"] == review["competitors"]
+    run.refresh_from_db()
+    run.context["article"]["content"] = "Texto atualizado."
+    run.save(update_fields=["context"])
+    assert staff_api.get(path).json()["competitor_mentions"] == []
+
+
+def test_research_and_published_sources(staff, complete_workflow, fake_step_runner, monkeypatch):
+    from apps.agents.models import SourceRule
+
+    rule = SourceRule.objects.create(name="Rival", domains=["rival.com"])
+    original = fake_step_runner.run
+
+    def with_sources(request):
+        result = original(request)
+        if request.kind == "research":
+            result.output["sources"] = ["https://sub.rival.com", "https://outro.com", "https://estudo.org"]
+        return result
+
+    monkeypatch.setattr(fake_step_runner, "run", with_sources)
+    run = create_run_service(staff, complete_workflow.pk, topic="Django")
+    assert run_workflow_tick() == 1
+    run.refresh_from_db()
+    assert run.context["sources"] == run.steps.get(kind="research").output["sources"] == [
+        "https://outro.com", "https://estudo.org",
+    ]
+    rule.domains.append("outro.com")
+    rule.save()
+    finish(run)
+    assert run.article.sources == run.context["sources"] == ["https://estudo.org"]

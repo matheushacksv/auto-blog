@@ -1,16 +1,20 @@
 from datetime import datetime, timedelta
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
+from django.core.exceptions import ValidationError
+from django.core.validators import DomainNameValidator
 from django.utils import timezone
 from ninja import ModelSchema, Schema
 from pydantic import Field, model_validator
 from pydantic_core import PydanticCustomError
 
 from apps.agents.catalog import default_model, is_valid_model
-from apps.agents.models import GenerationJob, WritingAgent
+from apps.agents.models import GenerationJob, SourceRule, WritingAgent
 from apps.agents.scheduling import MIN_INTERVAL, is_valid_cron, shortest_interval
 from apps.articles.models import Article
 from apps.articles.schemas import CategoryOut, _clean_tags
+from core.exceptions import ServiceError
 
 MAX_TOPICS = 30
 
@@ -241,3 +245,55 @@ class JobIn(Schema):
 class JobFilters(Schema):
     status: JobStatus | None = None
     agent_id: int | None = None
+
+
+def normalize_domain(value: str) -> str:
+    value = value.strip().lower()
+    try:
+        parsed = urlsplit(value if "://" in value or value.startswith("//") else "//" + value)
+        if parsed.scheme not in ("", "http", "https") or parsed.username is not None or parsed.port is not None:
+            raise ValueError
+        domain = (parsed.hostname or "").removeprefix("www.").removesuffix(".")
+        DomainNameValidator()(domain)
+        return domain
+    except (ValueError, ValidationError) as exc:
+        raise ServiceError("invalid domain", code="invalid_domain", field="domains") from exc
+
+
+class SourcePatch(Schema):
+    name: str | None = Field(None, max_length=100)
+    domains: list[str] | None = None
+    aliases: list[str] | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_source(self) -> Self:
+        if "domains" in self.model_fields_set:
+            if not self.domains:
+                raise ServiceError("at least one domain is required", code="invalid_domain", field="domains")
+            self.domains = list(dict.fromkeys(normalize_domain(value) for value in self.domains))
+        if any(getattr(self, key) is None for key in self.model_fields_set):
+            raise ValueError("source fields cannot be null")
+        if self.name is not None:
+            self.name = self.name.strip()
+            if not self.name:
+                raise ValueError("name cannot be empty")
+        if self.aliases is not None:
+            self.aliases = list(dict.fromkeys(alias.strip() for alias in self.aliases if alias.strip()))
+        return self
+
+
+class SourceIn(SourcePatch):
+    name: str = Field(max_length=100)
+    domains: list[str]
+    aliases: list[str] = Field(default_factory=list)
+    is_active: bool = True
+
+
+class SourceOut(ModelSchema):
+    domains: list[str]
+    aliases: list[str]
+
+    class Meta:
+        model = SourceRule
+        fields = ["id", "name", "domains", "aliases", "is_active", "created_at", "updated_at"]

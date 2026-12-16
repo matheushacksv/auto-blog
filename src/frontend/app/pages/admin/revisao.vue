@@ -2,10 +2,11 @@
 import type { ReviewArticle, ReviewPendingRefresh, ReviewQueue, ReviewWaitingRun } from '~~/shared/types/review'
 import type { Persona, RunPersona } from '~~/shared/types/personas'
 import type {
-  ApprovalAction, ApprovalArticleInput, ApprovalInput, CoverJob, CoverRegenerateInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
+  ApprovalAction, ApprovalArticleInput, ApprovalInput, CompetitorMention, CoverJob, CoverRegenerateInput, Workflow, WorkflowArticleOutput, WorkflowRunDetail,
 } from '~~/shared/types/workflows'
 import { formatDateTime } from '~/utils/admin'
 import { compatiblePersonas } from '~/utils/personas'
+import { formatCompetitors } from '~/utils/sources'
 import { findPhrase } from '~/utils/analysis'
 import { refreshReasonLabel } from '~/utils/search-console'
 import { buildPreviewPayload, openBlogPreview } from '~/utils/blog-preview'
@@ -97,6 +98,8 @@ function sourcesFromRunDetail(detail: WorkflowRunDetail): string[] {
 const coverUrl = ref<string | null>(null)
 const coverFailed = ref(false)
 const runSources = ref<string[]>([])
+const runCompetitors = ref<CompetitorMention[]>([])
+const competitorsText = computed(() => formatCompetitors(runCompetitors.value))
 const runCategory = ref<{ name: string; slug: string } | null>(null)
 const runAuthor = ref('')
 // Persona escolhida no início da execução: assina o artigo quando publicado.
@@ -217,6 +220,7 @@ async function openReview(run: ReviewWaitingRun) {
   coverPrompt.value = ''
   coverStarting.value = false
   runSources.value = []
+  runCompetitors.value = []
   runCategory.value = null
   runAuthor.value = ''
   runPersona.value = null
@@ -241,6 +245,7 @@ async function openReview(run: ReviewWaitingRun) {
       applyCoverDetail(detail, false)
       if (detail.cover_job?.status === 'pending' || detail.cover_job?.status === 'running') pollCover(run.run_id)
       runSources.value = sourcesFromRunDetail(detail)
+      runCompetitors.value = detail.competitor_mentions ?? []
       runAuthor.value = detail.created_by?.name ?? ''
       runPersona.value = detail.persona ?? null
       selectedPersonaId.value = runPersona.value?.id ?? null
@@ -518,6 +523,10 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
             <template #actions>
               <button type="button" class="btn btn-ghost btn-sm" @click="closeReview">Fechar</button>
             </template>
+            <p v-if="runCompetitors.length" class="competitors-alert" role="alert" data-testid="competitors-alert">
+              <AppIcon name="triangle-alert" :size="16" />
+              <span>Cita concorrentes: {{ competitorsText }}. Remova antes de publicar.</span>
+            </p>
             <p class="panel-meta">{{ reviewingRun.workflow.name }} · {{ reviewingRun.step.name }}</p>
             <div class="cover-box" data-testid="review-cover">
               <img
@@ -784,6 +793,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .panel-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
 .muted { margin: 0; color: var(--muted); font-size: 14px; }
 .section-empty { padding: 14px 16px; border: 1px dashed #c9d0ca; border-radius: var(--radius); }
+.competitors-alert { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius); background: var(--a-warn-bg); color: var(--a-warn); font-weight: 600; font-size: 14px; }
 .notice { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 18px; border-radius: var(--radius); background: var(--white); border: 1px solid var(--line); }
 .notice p { margin: 0; }
 @media (max-width: 560px) {

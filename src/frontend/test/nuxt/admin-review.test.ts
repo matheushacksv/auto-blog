@@ -745,3 +745,27 @@ describe('assinatura na revisão', () => {
     expect(approve(w).attributes('disabled')).toBeUndefined()
   })
 })
+
+describe('alerta de concorrentes', () => {
+  it('mostra o alerta com as menções e nada quando a lista vem vazia ou ausente', async () => {
+    runDetail = { ...fullRunDetail(), competitor_mentions: [{ name: 'Growth Machine', count: 2 }, { name: 'MKT4EDU', count: 6 }] }
+    const w = await mountReview()
+    await openPanel(w)
+    await vi.waitFor(() => expect(w.find('[data-testid="competitors-alert"]').exists()).toBe(true))
+    expect(w.find('[data-testid="competitors-alert"]').text()).toBe('Cita concorrentes: Growth Machine (2×), MKT4EDU (6×). Remova antes de publicar.')
+    expect(w.find('[data-testid="competitors-alert"]').attributes('role')).toBe('alert')
+  })
+
+  it('não mostra o alerta sem menções (lista vazia ou campo ausente em API antiga)', async () => {
+    for (const detail of [{ ...fullRunDetail(), competitor_mentions: [] }, fullRunDetail()]) {
+      runDetail = detail
+      detailGets = 0
+      const w = await mountReview()
+      await openPanel(w)
+      await vi.waitFor(() => expect(detailGets).toBeGreaterThan(0))
+      await flushPromises()
+      expect(w.find('[data-testid="competitors-alert"]').exists()).toBe(false)
+    }
+  })
+})
+

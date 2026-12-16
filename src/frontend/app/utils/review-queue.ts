@@ -1,4 +1,5 @@
 // Utilitários puros da fila "Para revisar" (sem auto-imports: testáveis em Node).
+import type { ReviewLastReview } from '~~/shared/types/review'
 // Contrato: docs/revisao-manual-e-backup.md.
 
 const ORIGIN_LABEL: Record<string, string> = {
@@ -50,4 +51,26 @@ export function formatDeadline(until: string | null | undefined, now: number = D
   const days = Math.floor(hours / 24)
   const rest = hours % 24
   return rest ? `faltam ${days} d ${rest} h` : `faltam ${days} d`
+}
+
+const PENALTY_LABELS: Record<string, string> = {
+  fact_check: 'afirmações sem fonte',
+  slop: 'clichês',
+  experience: 'sem case real',
+  duplicate: 'tema repetido',
+  competitors: 'concorrentes',
+}
+
+/** "IA 78 − 25 por afirmações sem fonte"; vazio quando não há desconto ou nota da IA. */
+export function reviewScoreBreakdown(review: ReviewLastReview): string {
+  const penalties = Object.entries(review.penalties ?? {}).filter(([, value]) => value > 0)
+  if (review.llm_score === null || review.llm_score === undefined || !penalties.length) return ''
+  const parts = penalties.map(([key, value]) => `${value} por ${PENALTY_LABELS[key] ?? key}`)
+  return `IA ${review.llm_score} − ${parts.join(' − ')}`
+}
+
+/** Problemas sem a linha agregada "Afirmações sem fonte: …", que vira lista própria. */
+export function reviewIssues(review: ReviewLastReview): string[] {
+  if (!review.unsupported_claims?.length) return review.issues ?? []
+  return (review.issues ?? []).filter(issue => !issue.startsWith('Afirmações sem fonte:'))
 }

@@ -411,6 +411,9 @@ class ApprovalIn(Schema):
 class ReviewLastOut(Schema):
     score: int | None = None
     issues: list[str] = []
+    llm_score: int | None = None
+    penalties: dict[str, int] = {}
+    unsupported_claims: list[str] = []
 
 
 class WaitingArticleOut(Schema):

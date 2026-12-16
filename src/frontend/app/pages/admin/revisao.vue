@@ -502,15 +502,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
               <span class="timing-item">{{ formatWaitingSince(run.waiting_since) || 'aguardando' }}</span>
               <span class="timing-item">· {{ formatDeadline(run.waiting_until) }}</span>
             </p>
-            <div v-if="run.last_review && hasReview(run.last_review)" class="last-review">
-              <p class="review-score"><strong>Nota da IA:</strong> {{ run.last_review.score ?? '–' }}</p>
-              <template v-if="run.last_review.issues?.length">
-                <p class="issues-title">Problemas apontados</p>
-                <ul class="issues">
-                  <li v-for="(issue, i) in run.last_review.issues" :key="i">{{ issue }}</li>
-                </ul>
-              </template>
-            </div>
+            <AdminLastReview v-if="run.last_review && hasReview(run.last_review)" :review="run.last_review" />
             <div class="card-actions">
               <button type="button" class="btn btn-sm" @click="openReview(run)"><AppIcon name="user-check" :size="14" /> Revisar</button>
             </div>
@@ -627,15 +619,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
             </header>
             <p v-if="item.reason" class="reason" data-testid="refresh-reason">{{ refreshReasonLabel(item.reason, item.metrics) }}</p>
             <p v-if="item.article.excerpt" class="excerpt">{{ item.article.excerpt }}</p>
-            <div v-if="hasReview(item.last_review)" class="last-review">
-              <p class="review-score"><strong>Nota da IA:</strong> {{ item.last_review.score ?? '–' }}</p>
-              <template v-if="item.last_review.issues?.length">
-                <p class="issues-title">Problemas apontados</p>
-                <ul class="issues">
-                  <li v-for="(issue, i) in item.last_review.issues" :key="i">{{ issue }}</li>
-                </ul>
-              </template>
-            </div>
+            <AdminLastReview v-if="hasReview(item.last_review)" :review="item.last_review" />
             <div class="card-actions">
               <button type="button" class="btn btn-sm" @click="refreshAction = { kind: 'apply', item }">
                 <AppIcon name="check" :size="14" /> Aplicar atualização
@@ -671,15 +655,7 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
             </header>
             <p v-if="article.excerpt" class="excerpt">{{ article.excerpt }}</p>
             <p v-if="article.updated_at" class="timing">Atualizado em {{ formatDateTime(article.updated_at) }}</p>
-            <div v-if="article.last_review && hasReview(article.last_review)" class="last-review">
-              <p class="review-score"><strong>Nota da IA:</strong> {{ article.last_review.score ?? '–' }}</p>
-              <template v-if="article.last_review.issues?.length">
-                <p class="issues-title">Problemas apontados</p>
-                <ul class="issues">
-                  <li v-for="(issue, i) in article.last_review.issues" :key="i">{{ issue }}</li>
-                </ul>
-              </template>
-            </div>
+            <AdminLastReview v-if="article.last_review && hasReview(article.last_review)" :review="article.last_review" />
             <div class="card-actions">
               <button type="button" class="btn btn-sm" @click="articleAction = { kind: 'publish', article }">
                 <AppIcon name="send" :size="14" /> Publicar
@@ -760,10 +736,6 @@ function hasReview(review: { score?: number | null; issues?: string[] } | null |
 .excerpt { margin: 0; font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
 .timing { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; font-size: 12.5px; color: var(--muted); }
 .timing-item { overflow-wrap: anywhere; }
-.last-review { display: grid; gap: 4px; padding: 10px 12px; border-radius: 8px; background: #f6f7f5; min-width: 0; }
-.review-score { margin: 0; font-size: 13px; }
-.issues-title { margin: 4px 0 0; font-size: 12.5px; font-weight: 700; }
-.issues { margin: 0; padding-left: 18px; font-size: 13px; overflow-wrap: anywhere; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .btn.danger { color: var(--a-danger); }
 .empty-queue { padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }

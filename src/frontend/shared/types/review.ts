@@ -5,6 +5,11 @@ import type { RefreshMetrics, RefreshReason } from './search-console'
 export interface ReviewLastReview {
   score: number | null
   issues: string[]
+  /** Nota dada pela IA antes dos descontos automáticos (ausente em revisões antigas). */
+  llm_score?: number | null
+  /** Descontos aplicados, só os diferentes de zero: slop, fact_check, experience, duplicate, competitors. */
+  penalties?: Record<string, number>
+  unsupported_claims?: string[]
 }
 
 /** Resumo do artigo exibido no cartão da execução aguardando aprovação. */

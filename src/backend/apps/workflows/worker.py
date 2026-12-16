@@ -526,6 +526,9 @@ def _advance(run, step, attempt, result):
             context["last_review"] = {
                 **{key: output[key] for key in ("score", "approved", "feedback")},
                 "issues": issues,
+                "llm_score": llm_score,
+                "penalties": output["penalties"],
+                "unsupported_claims": unsupported_claims,
             }
         case StepKind.PUBLISH if run.target_article_id is not None:
             output = _publish_refresh(run, step["config"].get("status", "published"))

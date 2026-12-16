@@ -388,7 +388,7 @@ describe('atualizações pendentes', () => {
     expect(card.find('[data-testid="refresh-target"]').text()).toBe('Prospecção comercial')
     expect(card.find('[data-testid="refresh-target"]').attributes('href')).toBe('/artigos/prospeccao')
     expect(card.find('[data-testid="refresh-reason"]').text()).toBe('Cliques caíram 42%')
-    expect(card.text()).toContain('Nota da IA: 88')
+    expect(card.text()).toContain('Nota da revisão: 88')
     expect(card.text()).toContain('Meta description longa')
     expect(card.find('a[href="/admin/fluxos/execucoes/8"]').text()).toContain('Ver execução')
   })
@@ -461,7 +461,7 @@ describe('fila Para revisar', () => {
     expect(card.text()).toContain('820 palavras')
     expect(card.text()).toContain('há 3 h')
     expect(card.text()).toContain('faltam 1 d 21 h')
-    expect(card.text()).toContain('Nota da IA: 72')
+    expect(card.text()).toContain('Nota da revisão: 72')
     expect(card.text()).toContain('Título genérico')
     expect(card.text()).toContain('Falta exemplo prático')
   })
@@ -480,7 +480,7 @@ describe('fila Para revisar', () => {
     expect(w.find('[data-run="6"]').text()).toContain('sem prazo')
     expect(w.find('[data-article="fluxo"]').text()).toContain('Origem: Fluxo')
     expect(w.find('[data-article="humano"]').text()).toContain('Origem: Humano')
-    expect(w.find('[data-article="humano"]').text()).not.toContain('Nota da IA')
+    expect(w.find('[data-article="humano"]').text()).not.toContain('Nota da revisão')
   })
 
   it('mostra artigo em revisão, origem com agente, nota, problemas e ações', async () => {
@@ -489,7 +489,7 @@ describe('fila Para revisar', () => {
     const card = w.find('[data-article="em-revisao"]')
     expect(card.text()).toContain('Artigo em revisão')
     expect(card.text()).toContain('Origem: Agente · Redator de vendas')
-    expect(card.text()).toContain('Nota da IA: 85')
+    expect(card.text()).toContain('Nota da revisão: 85')
     expect(card.text()).toContain('Citação sem fonte')
     expect(card.find('a').attributes('href')).toBe('/admin/artigos/em-revisao')
     expect(card.findAll('button').map((b) => b.text())).toEqual(['Publicar', 'Arquivar'])
@@ -769,3 +769,20 @@ describe('alerta de concorrentes', () => {
   })
 })
 
+
+describe('nota da revisão com descontos', () => {
+  it('mostra IA − descontos e lista as afirmações sem fonte', async () => {
+    const { mountSuspended } = await import('@nuxt/test-utils/runtime')
+    const { default: AdminLastReview } = await import('~/components/admin/AdminLastReview.vue')
+    const w = await mountSuspended(AdminLastReview, {
+      props: { review: {
+        score: 53, llm_score: 78, penalties: { fact_check: 25 },
+        unsupported_claims: ['70% dos projetos falham'], issues: ['Faltou FAQ', 'Afirmações sem fonte: 70% dos projetos falham'],
+      } },
+    })
+    expect(w.find('[data-testid="review-score"]').text()).toBe('Nota da revisão: 53 (IA 78 − 25 por afirmações sem fonte)')
+    expect(w.find('[data-testid="review-claims"]').text()).toContain('70% dos projetos falham')
+    expect(w.text()).not.toContain('Afirmações sem fonte:')
+    expect(w.text()).toContain('Faltou FAQ')
+  })
+})

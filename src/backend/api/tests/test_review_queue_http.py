@@ -70,7 +70,10 @@ def test_review_queue_lists_waiting_runs_and_review_articles(staff_api, staff, a
     linked_run = WorkflowRun.objects.create(
         workflow=workflow, scheduled_for=now, status="succeeded", outcome="review", article=older,
         workflow_steps=[], workflow_defaults={"category_id": None, "default_tags": []},
-        context={"last_review": {"score": 72, "issues": ["Faltou FAQ"]}, "visits": {}},
+        context={"last_review": {
+            "score": 72, "issues": ["Faltou FAQ"], "llm_score": 97,
+            "penalties": {"slop": 0, "fact_check": 25}, "unsupported_claims": ["Dado X"],
+        }, "visits": {}},
     )
     newer = article_factory(
         "Avulso", published=False, status="review", origin="human",
@@ -93,7 +96,8 @@ def test_review_queue_lists_waiting_runs_and_review_articles(staff_api, staff, a
         "excerpt": "Resumo gerado.",
         "word_count": len(run.context["article"]["content"].split()),
     }
-    assert waiting["last_review"] == {"score": 85, "issues": ["Melhorar SEO"]}
+    assert waiting["last_review"]["score"] == 85 and waiting["last_review"]["issues"] == ["Melhorar SEO"]
+    assert waiting["last_review"]["llm_score"] == 85 and waiting["last_review"]["unsupported_claims"] == []
     assert waiting["waiting_since"]
     assert waiting["waiting_until"] and waiting["waiting_until"] > waiting["waiting_since"]
 
@@ -104,7 +108,10 @@ def test_review_queue_lists_waiting_runs_and_review_articles(staff_api, staff, a
     assert first["excerpt"] == "Resumo do fluxo" and first["origin"] == "ai"
     assert first["agent"] == {"id": agent.id, "name": agent.name}
     assert first["workflow_run_id"] == linked_run.id
-    assert first["last_review"] == {"score": 72, "issues": ["Faltou FAQ"]}
+    assert first["last_review"] == {
+        "score": 72, "issues": ["Faltou FAQ"], "llm_score": 97,
+        "penalties": {"fact_check": 25}, "unsupported_claims": ["Dado X"],
+    }
     assert first["updated_at"]
     assert second["slug"] == newer.slug and second["excerpt"] == "Resumo avulso"
     assert second["origin"] == "human" and second["agent"] is None

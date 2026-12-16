@@ -576,7 +576,13 @@ def _review_ref(context):
     issues = last_review.get("issues")
     if not isinstance(issues, list):
         issues = [] if issues is None else [str(issues)]
-    return {"score": last_review.get("score"), "issues": issues}
+    penalties = last_review.get("penalties")
+    claims = last_review.get("unsupported_claims")
+    return {
+        "score": last_review.get("score"), "issues": issues, "llm_score": last_review.get("llm_score"),
+        "penalties": {key: value for key, value in penalties.items() if value} if isinstance(penalties, dict) else {},
+        "unsupported_claims": [str(claim) for claim in claims] if isinstance(claims, list) else [],
+    }
 
 
 def _waiting_until(output):

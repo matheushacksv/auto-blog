@@ -66,7 +66,7 @@ async function remove() {
 
 <template>
   <div>
-    <AdminPageHeader title="Fontes" subtitle="Concorrentes que os artigos não podem citar. Vale para todos os agentes e fluxos." />
+    <AdminPageHeader title="Fontes" subtitle="Empresas e sites que os artigos não podem citar nem linkar. Vale para todos os agentes e fluxos." />
 
     <div v-if="error" class="notice" role="alert">
       <p>Não foi possível carregar as fontes. {{ error.message }}</p>
@@ -74,7 +74,7 @@ async function remove() {
     </div>
     <p v-else-if="status === 'pending' && !data.length" class="muted" role="status">Carregando…</p>
 
-    <AdminCard v-else title="Concorrentes bloqueados" data-section="blocked">
+    <AdminCard v-else title="Fontes bloqueadas" data-section="blocked">
       <template #actions>
         <button type="button" class="btn btn-sm" :disabled="adding" @click="startAdd"><AppIcon name="plus" :size="16" />Adicionar</button>
       </template>

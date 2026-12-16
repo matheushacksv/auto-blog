@@ -78,7 +78,7 @@ describe('página de fontes', () => {
   it('lista concorrentes com chips, aliases e estado; sem seção de preferidas', async () => {
     const w = await page()
     const blocked = w.find('[data-section="blocked"]')
-    expect(blocked.text()).toContain('Concorrentes bloqueados')
+    expect(blocked.text()).toContain('Fontes bloqueadas')
     expect(blocked.text()).toContain('Nunca citados nem linkados nos artigos')
     expect(blocked.text()).toContain('Growth Machine')
     expect(w.text()).not.toContain('preferidas')

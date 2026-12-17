@@ -44,6 +44,10 @@ SLOP_PHRASES: tuple[str, ...] = (
     "de forma abrangente",
     "explorar o universo",
     "transformador",
+    "faz sentido para você",
+    "faz sentido pra você",
+    "faz sentido para vocês",
+    "faz sentido?",
 )
 
 PENALTY_PER_OCCURRENCE = 4

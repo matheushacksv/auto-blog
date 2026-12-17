@@ -59,3 +59,11 @@ def test_penalty_is_four_per_occurrence_with_cap_of_30():
 def test_phrase_list_has_required_size():
     assert len(SLOP_PHRASES) >= 40
     assert all(phrase == phrase.lower() for phrase in SLOP_PHRASES)
+
+
+def test_detects_faz_sentido_sales_cliche():
+    hits = detect_slop('Vendedor: "Isso faz sentido para você?" Cliente: "Faz sentido?"')
+    phrases = {hit["phrase"] for hit in hits}
+    assert "faz sentido para você" in phrases
+    assert "faz sentido?" in phrases
+    assert detect_slop("Quando faz sentido dar desconto") == []

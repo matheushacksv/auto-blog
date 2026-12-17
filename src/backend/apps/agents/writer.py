@@ -85,6 +85,7 @@ Estas regras valem sempre; a linha editorial acima define tom, público e assunt
 - Não use as expressões desta lista: {", ".join(SLOP_PHRASES)}.
 - Prefira o concreto ao abstrato: exemplo real, número, nome, passo prático. Cada seção deve trazer algo que o leitor possa aplicar ou verificar.
 - Não termine parágrafos com frases de efeito vazias nem com perguntas retóricas.
+- Em falas, diálogos e roteiros de vendedor, nunca valide com "faz sentido?" ("Isso faz sentido para você?", "Esse valor faz sentido?"). É um clichê de vendas: troque por uma pergunta específica sobre a situação do cliente.
 - A conclusão não repete o texto: traz o próximo passo prático.
 - Evite tríades automáticas ("rápido, eficiente e escalável") e o excesso de travessões.
 - Varie o tamanho das frases e use voz ativa.

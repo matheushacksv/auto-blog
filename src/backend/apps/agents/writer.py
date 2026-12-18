@@ -11,6 +11,7 @@ A API key do provedor é compartilhada pelo blog e cadastrada pelo frontend.
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -144,6 +145,27 @@ class TransientWriterError(WriterError):
     """Falha temporária (rede, rate limit, 5xx): o job pode ser tentado de novo."""
 
     retryable = True
+
+
+PROVIDER_LABELS = {"anthropic": "Anthropic", "openai": "OpenAI"}
+_NO_CREDIT = re.compile(
+    r"credit balance is too low|exceeded your current quota|insufficient_quota"
+    r"|billing.hard.limit|reached your specified .*usage limits",
+    re.IGNORECASE,
+)
+
+
+class NoCreditError(WriterError):
+    """Saldo esgotado ou limite de gastos atingido: só volta a funcionar quando alguém recarregar."""
+
+    def __init__(self, provider: str, detail: str = ""):
+        self.provider = provider
+        message = f"Sem crédito na API da {PROVIDER_LABELS.get(provider, provider)}"
+        super().__init__(f"{message}: {detail}" if detail else message)
+
+
+def is_out_of_credit(status_code: int | None, text: str) -> bool:
+    return status_code == 402 or bool(_NO_CREDIT.search(text))
 
 
 class ArticleWriter(Protocol):
@@ -307,7 +329,11 @@ class _ErrorCapture:
         model.invoke = invoke
 
 
-def classify_error(error: Exception | None, fallback_message: str) -> WriterError:
+def classify_error(error: Exception | None, fallback_message: str, provider: str = "") -> WriterError:
+    # Antes do rate limit: a OpenAI também usa 429 para saldo esgotado.
+    detail = str(error or fallback_message or "")
+    if is_out_of_credit(getattr(error, "status_code", None), detail):
+        return NoCreditError(provider, detail)
     if isinstance(error, ModelAuthenticationError) or getattr(error, "status_code", None) in {401, 403}:
         return WriterError("API key inválida ou sem permissão para este modelo")
     if isinstance(error, ModelRateLimitError):
@@ -377,7 +403,7 @@ class AgnoArticleWriter:
         )
         run = agent.run(prompt)
         if run.status == RunStatus.error:
-            raise classify_error(capture.error, str(run.content or ""))
+            raise classify_error(capture.error, str(run.content or ""), brief.provider)
         return run
 
     @staticmethod

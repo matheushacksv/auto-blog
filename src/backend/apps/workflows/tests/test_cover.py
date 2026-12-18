@@ -6,9 +6,10 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 from django.utils import timezone
-from openai import BadRequestError
+from openai import BadRequestError, RateLimitError
 
 from apps.media.models import MediaFile
+from apps.notifications.models import Notification
 from apps.workflows import runner
 from apps.workflows.services import create_run_service, decide_approval_service, regenerate_cover_service
 from apps.workflows.worker import claim_cover_job, recover_stale_runs, run_workflow_tick
@@ -164,3 +165,18 @@ def test_expired_result_cannot_replace_new_request(staff, waiting, credential_fa
     assert waiting.context["cover_job"]["status"] == "pending"
     assert waiting.context["cover_job"]["prompt"] == "Outro pedido"
     assert "cover_image_url" not in waiting.context
+
+
+def test_cover_without_credit_notifies(staff, waiting, credential_factory, generate):
+    credential_factory(staff, "openai")
+    regenerate_cover_service(staff, waiting.pk)
+    response = httpx.Response(429, request=httpx.Request("POST", "https://example.org"))
+    generate.side_effect = RateLimitError("quota", response=response, body={"code": "insufficient_quota"})
+    run_workflow_tick()
+    waiting.refresh_from_db()
+    assert waiting.context["cover_job"]["error"] == "Sem crédito na API da OpenAI"
+    assert Notification.objects.get(dedupe_key="credit:openai").resolved_at is None
+    generate.side_effect = None
+    regenerate_cover_service(staff, waiting.pk)
+    run_workflow_tick()
+    assert Notification.objects.get(dedupe_key="credit:openai").resolved_at

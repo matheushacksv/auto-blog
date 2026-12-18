@@ -1,12 +1,13 @@
 from datetime import timedelta
 
 import pytest
+from agno.exceptions import ModelProviderError
 from django.utils import timezone
 
 from apps.agents import services
-from apps.agents.writer import TransientWriterError, WriterError
+from apps.agents.writer import NoCreditError, TransientWriterError, WriterError, classify_error
 from apps.notifications.models import Notification
-from apps.workflows.services import cancel_run_service, create_run_service
+from apps.workflows.services import cancel_run_service, create_run_service, retry_run_service
 from apps.agents.breaker import ERROR_MESSAGES
 from apps.workflows.worker import enqueue_recurring_runs, run_workflow_tick
 
@@ -159,3 +160,49 @@ def test_record_failure_without_link_falls_back_to_item_page(agent_factory):
     agent.refresh_from_db()
     assert agent.paused_link == f"/admin/agentes/{agent.pk}"
     assert Notification.objects.get().link == agent.paused_link
+
+
+@pytest.mark.parametrize(("status", "message"), [
+    (400, "Your credit balance is too low to access the Anthropic API."),
+    (400, "You have reached your specified API usage limits."),
+    (402, "billing error"),
+    (429, "You exceeded your current quota, please check your plan and billing details."),
+])
+def test_classify_no_credit(status, message):
+    error = classify_error(ModelProviderError(message, status_code=status), "", "anthropic")
+    assert isinstance(error, NoCreditError) and not error.retryable
+    assert str(error).startswith("Sem crédito na API da Anthropic")
+
+
+def test_agent_no_credit_notifies_on_first_failure(staff, agent_factory, fake_writer):
+    agent = agent_factory()
+    fake_writer.error = NoCreditError(agent.provider)
+    services.create_job_service(staff, agent.pk)
+    job = services.execute_job(services.claim_next_job())
+    assert job.status == "failed"
+    notice = Notification.objects.get()
+    assert notice.dedupe_key == f"credit:{agent.provider}" and notice.level == "error"
+    assert notice.link == f"/admin/execucoes?job={job.pk}" and not notice.resolved_at
+    fake_writer.error = None
+    services.create_job_service(staff, agent.pk)
+    services.execute_job(services.claim_next_job())
+    notice.refresh_from_db()
+    assert notice.resolved_at
+
+
+def test_workflow_no_credit_notifies_on_first_failure(staff, workflow_factory, fake_step_runner):
+    workflow = workflow_factory(("draft",), topics=["Django"])
+    provider = workflow.steps.get().agent.provider
+    fake_step_runner.errors["draft"] = NoCreditError(provider)
+    for _ in range(2):  # dois fluxos parados pelo mesmo saldo geram um aviso só
+        run = create_run_service(staff, workflow.pk)
+        run_workflow_tick()
+    run.refresh_from_db()
+    assert (run.status, run.error_code) == ("failed", "no_credit")
+    notice = Notification.objects.get()
+    assert notice.link == f"/admin/fluxos/execucoes/{run.pk}" and not notice.resolved_at
+    fake_step_runner.errors.clear()
+    retry_run_service(staff, run.pk)
+    run_workflow_tick()
+    notice.refresh_from_db()
+    assert notice.resolved_at

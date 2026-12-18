@@ -26,6 +26,9 @@ Os avisos ficam **dentro da plataforma** por enquanto, sem e-mail nem WhatsApp.
     data em vez de duplicar;
   - nunca derruba o chamador: erros vão para o log.
 - Helper `resolve(dedupe_key)`.
+- Sem crédito na API (saldo esgotado ou limite de gastos): avisa já na **primeira** falha, com
+  `run_failed`, nível `error` e `dedupe_key` `credit:<provedor>`. O erro é definitivo (`no_credit`),
+  sem retry. O aviso é resolvido na próxima chamada bem-sucedida ao mesmo provedor.
 - Gatilhos:
   - Disjuntor armado: `breaker_tripped`, nível `error`, com `dedupe_key`
     `breaker:workflow:<id>` ou `breaker:agent:<id>`.

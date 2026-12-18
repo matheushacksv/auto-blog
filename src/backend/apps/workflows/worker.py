@@ -16,7 +16,7 @@ from apps.agents.services import AVOID_TITLES_LIMIT, generated_article_author
 from apps.agents.sources import context_article, filter_sources, find_blocked_mentions, normalize_sources, source_policy
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop, slop_penalty
-from apps.agents.writer import GeneratedArticle, WriterError
+from apps.agents.writer import GeneratedArticle, NoCreditError, WriterError
 from apps.articles.embeddings import find_duplicate_article
 from apps.articles.models import Article
 from apps.articles.schemas import ArticleIn
@@ -416,7 +416,11 @@ def execute_cover_job(run):
             context=run.context, topic=run.topic, api_key=cover_api_key(),
         )
         result = generate_image(request, reviewer_prompt=job["prompt"])
+        breaker.resolve_no_credit("openai")
         media = _store_cover(run, result)
+    except NoCreditError as exc:
+        error = str(exc)
+        breaker.notify_no_credit(exc.provider, "/admin/revisao")
     except (WriterError, ServiceError) as exc:
         error = str(exc) if not isinstance(exc, InvalidData) else "Não foi possível salvar a capa"
     except Exception:
@@ -536,6 +540,9 @@ def _advance(run, step, attempt, result):
             _save_article(run, step["config"].get("status", "published"))
             output = {"article_id": run.article_id, "slug": run.article.slug, "status": run.article.status}
 
+    if result.model_used:  # a API respondeu: o saldo voltou
+        breaker.resolve_no_credit((step.get("agent") or {}).get("provider", "openai"))
+
     target = None
     if step["kind"] != StepKind.PUBLISH:
         target, limit_reached = advance(step, run.workflow_steps, context, attempt.iteration)
@@ -597,6 +604,9 @@ def execute_step(run, step, attempt, runner: StepRunner | None = None, now=None)
         return
     except ServiceError as exc:
         message, code, retryable = str(exc), exc.code or "step_failed", False
+    except NoCreditError as exc:
+        message, code, retryable = str(exc), "no_credit", False
+        breaker.notify_no_credit(exc.provider, f"/admin/fluxos/execucoes/{run.pk}")
     except WriterError as exc:
         message, code, retryable = str(exc), "step_failed", exc.retryable
     except Exception:

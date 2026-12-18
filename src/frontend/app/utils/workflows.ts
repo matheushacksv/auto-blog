@@ -649,6 +649,7 @@ export function inferWorkflowErrorCode(error: string | null | undefined): string
   const text = (error ?? '').toLowerCase()
   if (!text) return null
   if (text.includes('credential_missing') || text.includes('no api key') || text.includes('api key configured')) return 'credential_missing'
+  if (text.includes('no_credit') || text.includes('sem crédito na api')) return 'no_credit'
   if (text.includes('no_article_yet') || text.includes('no article')) return 'no_article_yet'
   if (text.includes('worker_stopped') || text.includes('worker stopped')) return 'worker_stopped'
   if (text.includes('step_failed') || text.includes('step failed')) return 'step_failed'
@@ -679,6 +680,10 @@ export function describeWorkflowError(
           : `Cadastre a chave de API do provedor em Chaves de API para ${target}.`,
         link: { href: '/admin/chaves', label: 'Abrir Chaves de API' },
       }
+    }
+    case 'no_credit': {
+      const name = /API da (\w+)/.exec(text)?.[1]
+      return { message: `Acabou o crédito na API${name ? ` da ${name}` : ''} ou o limite de gastos foi atingido. Recarregue o saldo e tente de novo.` }
     }
     case 'no_article_yet':
       return { message: 'Ainda não há artigo nesta execução. Uma etapa anterior precisa gerar o texto.' }

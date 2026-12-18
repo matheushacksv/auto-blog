@@ -429,6 +429,13 @@ describe('erros de execução em português', () => {
     expect(describeWorkflowError("sem chave", 'credential_missing')?.message).toBe('Cadastre a chave de API do provedor em Chaves de API para continuar a execução.')
   })
 
+  it('no_credit pede recarga e cita o provedor', () => {
+    const error = 'Sem crédito na API da Anthropic: Your credit balance is too low'
+    expect(inferWorkflowErrorCode(error)).toBe('no_credit')
+    expect(describeWorkflowError(error)?.message).toContain('crédito na API da Anthropic')
+    expect(describeWorkflowError('', 'no_credit')?.message).toContain('Recarregue o saldo')
+  })
+
   it('no_article_yet, step_failed e worker_stopped têm mensagens próprias', () => {
     expect(describeWorkflowError('no_article_yet', 'no_article_yet')?.message).toContain('Ainda não há artigo')
     expect(describeWorkflowError('step_failed', 'step_failed')?.message).toContain('Uma etapa falhou')

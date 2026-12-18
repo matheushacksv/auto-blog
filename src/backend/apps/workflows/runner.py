@@ -13,8 +13,10 @@ from apps.agents.writer import (
     MAX_SOURCES,
     AgnoArticleWriter,
     GeneratedArticle,
+    NoCreditError,
     TransientWriterError,
     WriterError,
+    is_out_of_credit,
     WritingBrief,
     _experience_block,
     _internal_links_block,
@@ -102,8 +104,10 @@ def generate_image(request: StepRequest, *, reviewer_prompt: str | None = None) 
     except APIConnectionError as exc:
         raise TransientWriterError("falha temporária de conexão com a API de imagens") from exc
     except APIStatusError as exc:
-        error = TransientWriterError if exc.status_code == 429 or exc.status_code >= 500 else WriterError
         body = exc.body if isinstance(exc.body, dict) else {}
+        if is_out_of_credit(exc.status_code, f"{body.get('code')} {body.get('message')}"):
+            raise NoCreditError("openai") from exc
+        error = TransientWriterError if exc.status_code == 429 or exc.status_code >= 500 else WriterError
         detail = str(body.get("message") or "")[:300]
         suffix = f": {detail}" if detail and reviewer_prompt is None else ""
         raise error(f"a API de imagens retornou HTTP {exc.status_code}{suffix}") from exc

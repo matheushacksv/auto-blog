@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from apps.agents.models import WritingAgent
 from apps.agents.scheduling import scheduled_next_run
+from apps.agents.writer import PROVIDER_LABELS
 from apps.notifications.services import notify, resolve
 from apps.workflows.models import Workflow
 
@@ -19,9 +20,25 @@ ERROR_MESSAGES = {
     "credential_missing": "Falta a chave do provedor",
     "no_article_yet": "A etapa exige um artigo",
     "worker_stopped": "O processamento foi interrompido",
+    "no_credit": "Sem crédito na API",
     "step_failed": "Falha na etapa do fluxo",
     "job_failed": "Falha na geração do artigo",
 }
+
+
+def notify_no_credit(provider, link):
+    """Avisa já na primeira falha: sem saldo, todos os fluxos do provedor param."""
+    label = PROVIDER_LABELS.get(provider, provider)
+    notify(
+        "run_failed", f"Sem crédito na API da {label}",
+        f"A geração de conteúdo parou por falta de saldo ou limite de gastos. Recarregue no painel da {label} "
+        "e tente de novo a execução que falhou.",
+        link, level="error", dedupe_key=f"credit:{provider}",
+    )
+
+
+def resolve_no_credit(provider):
+    resolve(f"credit:{provider}")
 
 
 def record_success(model, pk):

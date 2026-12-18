@@ -17,7 +17,7 @@ from apps.agents.scheduling import next_run, scheduled_next_run
 from apps.agents.seo import normalize_generated_article
 from apps.agents.slop import detect_slop
 from apps.agents.sources import filter_sources, source_policy
-from apps.agents.writer import ArticleWriter, WriterError, WriterResult, WritingBrief, get_writer
+from apps.agents.writer import ArticleWriter, NoCreditError, WriterError, WriterResult, WritingBrief, get_writer
 from apps.articles.embeddings import enabled as embeddings_enabled, index_embeddings
 from apps.articles.models import Article, Category
 from apps.articles.schemas import ArticleIn
@@ -389,6 +389,10 @@ def execute_job(job: GenerationJob, writer: ArticleWriter | None = None) -> Gene
             job.finished_at = timezone.now()
             job.save()
             breaker.record_success(WritingAgent, job.agent_id)
+            breaker.resolve_no_credit(brief.provider)
+    except NoCreditError as exc:
+        _fail(job, str(exc), "no_credit")
+        breaker.notify_no_credit(exc.provider, f"/admin/execucoes?job={job.pk}")
     except WriterError as exc:
         if exc.retryable and job.attempts < settings.AGENTS_JOB_MAX_ATTEMPTS:
             job.status = GenerationJob.Status.PENDING
